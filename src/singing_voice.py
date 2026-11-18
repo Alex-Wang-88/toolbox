@@ -2,9 +2,10 @@
 """Seed-VC adapter for the local AI singing workflow.
 
 The Flask process deliberately does not import torch or Seed-VC modules.  The
-actual inference is delegated to the configured Seed-VC Python environment so
-that the existing CosyVoice/TTS process and the lightweight web server keep
-their current dependency boundaries.
+actual inference is delegated to the configured Seed-VC Python environment
+(``SINGING_VC_PYTHON`` / ``tts_poc/venv_seed_vc``)；原来的共享环境
+``tts_poc/venv_cosyvoice`` 已于 2026-11-16 随 CosyVoice3 一并删除，探测列表里
+仍保留它的路径只是为了兼容自建环境（不存在时自动跳过）。
 """
 
 from dataclasses import dataclass

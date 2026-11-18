@@ -7,9 +7,9 @@
 - **多格式素材 → 讲解视频**：图片 / PDF / PPT / Word → 分页图片 → 带配音与字幕的视频
 - **多种 TTS 引擎**
   - `edge-tts`：微软在线 TTS，默认与兜底引擎（需联网）
-  - `GPT-SoVITS V5`：本地零样本语音克隆的**当前默认引擎**，默认变体 `v5turbo`，运行在 `tts_poc/venv_gptsovits` 的常驻 Worker 子进程
-  - `CosyVoice3`（0.5B，阿里开源）：另一套本地克隆引擎，仍保留，可在主页 GPU 面板或 `GET/PUT /api/tts/clone-engine` 切换；GPT-SoVITS 依赖未就绪时自动回落到它
-  - 两套引擎共用已登记音色的参考音频与逐字稿，缓存键包含引擎标记，切换不会串缓存；GPU 关闭或无可用引擎时降级为 Edge TTS
+  - `GPT-SoVITS V5`：本地零样本语音克隆的**唯一克隆引擎**，默认变体 `v5turbo`，运行在 `tts_poc/venv_gptsovits` 的常驻 Worker 子进程
+  - `CosyVoice3` 已于 2026-11-16 整体移除（含 worker、依赖与权重）；旧音色与旧配置里的 `cosyvoice3` 取值会在读取时自动归一化为 `gptsovits`，无需手工迁移
+  - 克隆音色的参考音频与逐字稿与引擎无关，缓存键包含引擎标记；GPU 关闭或依赖未就绪时降级为 Edge TTS
 - **统一任务队列**：所有生成任务在一个 Flask 服务内串行执行，`/queue` 与 `GET /api/queue` 查看状态，等待任务可取消，页面刷新不影响后台任务（见 [`docs/QUEUE_AND_AUTO_PITCH_2026-11-09.md`](docs/QUEUE_AND_AUTO_PITCH_2026-11-09.md)）
 - **视频合成**：MoviePy + FFmpeg（打包态自带，源码运行需单独安装或放到 `bin/`），支持字幕、配音、进度回调
 - **企业方案链接 → 智能体生成 Word → 复用文档转视频**（命令行入口）
@@ -22,7 +22,7 @@
 
 ## 系统架构
 
-主进程（Flask Web 服务）与重型 TTS 推理（GPT-SoVITS V5 / CosyVoice3 Worker）**隔离在独立 Python 虚拟环境**里，
+主进程（Flask Web 服务）与重型 TTS 推理（GPT-SoVITS V5 Worker）**隔离在独立 Python 虚拟环境**里，
 通过标准输入/输出上的 JSONL 协议通信（`src/tts_worker_protocol.py`）。这样主进程无需装载 torch，也便于分别重建环境。
 激活的克隆引擎由 `src/tts_engine_settings.py` 读取，选择结果持久化在 `app_data/tts_engine_settings.json`；
 同一时刻只常驻一个 Worker（8GB 显卡同时常驻两套引擎会爆显存）。
@@ -36,16 +36,16 @@
 | 目录 | 内容 | 体积 |
 |---|---|---|
 | `runtime/` | 内置 Python 3.13.14 解释器 | ~316 MB |
-| `tts_poc/` | GPT-SoVITS V5 + CosyVoice3 两套引擎仓库、独立 venv 与模型权重 | ~15 GB+ |
+| `tts_poc/` | GPT-SoVITS V5 引擎仓库、独立 venv 与模型权重（含 Seed-VC / demucs 复用的 `venv_cosyvoice`） | ~15 GB+ |
 | `.venv_qwen_asr/` | 音频转文稿（Qwen3-ASR-1.7B）专用 venv，含 torch/cu128 | ~4 GB |
 | `bin/` | 内置 FFmpeg / ffprobe | ~434 MB |
 | `output/` `app_data/` `audio_assets/` `training_assets/` 等 | 运行时产物与素材 | 不定 |
 
 > 这些目录已在 `.gitignore` 中排除。要获得**可运行环境**，请依据
 > [`项目说明书.md`](项目说明书.md) 的「环境重建」章节安装依赖，或从完整发布包获取对应的运行时。
-> 克隆引擎选择也存在被忽略的 `app_data/` 中：全新环境默认 `gptsovits`，若缺少
-> `tts_poc/GPT-SoVITS` 仓库、V5 权重或 `venv_gptsovits`，程序会自动回落 CosyVoice3；
-> 两者都不可用时使用 Edge TTS。GPT-SoVITS 音频链路的排查记录见
+> 克隆引擎设置也存在被忽略的 `app_data/` 中：全新环境固定 `gptsovits`，若缺少
+> `tts_poc/GPT-SoVITS` 仓库、V5 权重或 `venv_gptsovits`，本地克隆直接不可用并降级到 Edge TTS。
+> GPT-SoVITS 音频链路的排查记录见
 > [`docs/GPTSOVITS_AUDIO_REGRESSION_2026-11-09.md`](docs/GPTSOVITS_AUDIO_REGRESSION_2026-11-09.md)。
 
 ## 目录结构（纳入版本控制部分）
@@ -70,7 +70,7 @@ TOOLBOX/
 | 场景 | GPU | 说明 |
 |---|---|---|
 | **主线流程**（素材→视频） | 不需要 | Edge TTS 在线合成，仅需联网 |
-| **本地语音克隆**（GPT-SoVITS V5 / CosyVoice3） | **NVIDIA GPU，建议 ≥ 6GB 显存**，CUDA 12.8 驱动 | 单次只常驻一个 Worker；无 GPU、未开启 GPU 加速或依赖缺失时降级为 Edge TTS / 回落 CosyVoice3 |
+| **本地语音克隆**（GPT-SoVITS V5） | **NVIDIA GPU，建议 ≥ 6GB 显存**，CUDA 12.8 驱动 | 单次只常驻一个 Worker；无 GPU、未开启 GPU 加速或依赖缺失时降级为 Edge TTS |
 
 详细配置见 [`项目说明书.md`](项目说明书.md) §5 与 [`docs/PORTABILITY.md`](docs/PORTABILITY.md)。
 
@@ -92,7 +92,7 @@ TOOLBOX/
 
 - **前端**：HTML5 / CSS3 / 原生 JavaScript（无框架）
 - **后端**：Python 3.13 + Flask + flask-cors
-- **TTS**：edge-tts、GPT-SoVITS V5（默认）、CosyVoice3（可切换，本地 GPU）
+- **TTS**：edge-tts、GPT-SoVITS V5（唯一本地克隆引擎）
 - **歌声转换**：Seed-VC + Demucs（可选，独立 Python 环境；分别负责音色转换与原曲人声分离）
 - **媒体**：MoviePy、FFmpeg、PyAV、faster-whisper、cryptography（NCM 本地解码）
 - **语音识别**：Qwen3-ASR-1.7B（本地常驻服务，CUDA bf16）优先，faster-whisper 兜底；环境用 `scripts/setup_qwen_asr.py` 重建

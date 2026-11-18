@@ -434,7 +434,7 @@ def configure_base(module):
     module.SEGMENTS_DIR = module.OUTPUT_DIR / "segments"
     module.SCRIPT_JSONL = ROOT / "test_inputs" / "datacenter_security_audit_40m.jsonl"
     module.MANIFEST_PATH = module.OUTPUT_DIR / "manifest.json"
-    module.WORKER_LOG = module.OUTPUT_DIR / "cosyvoice3_worker.log"
+    module.WORKER_LOG = module.OUTPUT_DIR / "gptsovits_worker.log"
     module.FULL_WAV = module.OUTPUT_DIR / "datacenter_security_audit_40m_full.wav"
     module.FULL_MP3 = module.OUTPUT_DIR / "datacenter_security_audit_40m_full.mp3"
     module.ENGINE_NAME = "datacenter_security_audit_40m_cosyvoice3"

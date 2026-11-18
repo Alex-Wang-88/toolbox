@@ -13,13 +13,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
-MODEL_DIR = ROOT / "tts_poc" / "models" / "CosyVoice3-0.5B"
+MODEL_DIR = ROOT / "tts_poc" / "GPT-SoVITS"
 SCRIPT_JSONL = ROOT / "test_inputs" / "manufacturing_monthly_meeting_1h.jsonl"
 OUTPUT_DIR = ROOT / "output" / "manufacturing_monthly_meeting_1h"
 SEGMENTS_DIR = OUTPUT_DIR / "segments"
 MANIFEST_PATH = OUTPUT_DIR / "manifest.json"
-WORKER_LOG = OUTPUT_DIR / "cosyvoice3_worker.log"
-ENGINE_NAME = "manufacturing_monthly_meeting_cosyvoice3"
+WORKER_LOG = OUTPUT_DIR / "gptsovits_worker.log"
+ENGINE_NAME = "manufacturing_monthly_meeting_gptsovits"
 FULL_AUDIO_NAME = "manufacturing_monthly_meeting_1h_full.wav"
 EXPECTED_SEGMENT_COUNT = 120
 
@@ -167,14 +167,14 @@ def concatenate_wavs(paths: list[Path], output: Path, pause_ms: int = 250) -> di
 
 def build_client():
     sys.path.insert(0, str(SRC))
-    from multi_tts_voice import MultiTtsWorkerClient, resolve_cosyvoice3_python
+    from multi_tts_voice import MultiTtsWorkerClient, resolve_gptsovits_python
 
     return MultiTtsWorkerClient, MultiTtsWorkerClient.get_instance(
         engine_name=ENGINE_NAME,
-        worker_path=str(SRC / "tts_workers" / "cosyvoice3_worker.py"),
-        venv_python=resolve_cosyvoice3_python(),
+        worker_path=str(SRC / "tts_workers" / "gptsovits_worker.py"),
+        venv_python=resolve_gptsovits_python(),
         model_dir=str(MODEL_DIR),
-        engine_tag="cosyvoice3_manufacturing_monthly_meeting",
+        engine_tag="gptsovits_v5turbo_manufacturing_monthly_meeting",
         data_root=str(ROOT / "app_data"),
         worker_log=str(WORKER_LOG),
     )

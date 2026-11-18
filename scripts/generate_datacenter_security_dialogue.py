@@ -24,17 +24,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
-MODEL_DIR = ROOT / "tts_poc" / "models" / "CosyVoice3-0.5B"
+MODEL_DIR = ROOT / "tts_poc" / "GPT-SoVITS"
 OUTPUT_DIR = ROOT / "output" / "datacenter_security_dialogue_1h"
 SEGMENTS_DIR = OUTPUT_DIR / "segments"
 SCRIPT_JSONL = ROOT / "test_inputs" / "datacenter_security_dialogue_1h.jsonl"
 MANIFEST_PATH = OUTPUT_DIR / "manifest.json"
-WORKER_LOG = OUTPUT_DIR / "cosyvoice3_worker.log"
+WORKER_LOG = OUTPUT_DIR / "gptsovits_worker.log"
 FULL_WAV = OUTPUT_DIR / "datacenter_security_dialogue_1h_full.wav"
 FULL_MP3 = OUTPUT_DIR / "datacenter_security_dialogue_1h_full.mp3"
-ENGINE_NAME = "datacenter_security_dialogue_cosyvoice3"
+ENGINE_NAME = "datacenter_security_dialogue_gptsovits"
 
 MANBO_ID = "clone_6e5fb002"
+# 音色 id 是历史命名，与引擎无关（voices.json 里就是这个 key），不要改。
 CHANGKAI_ID = "changkai_cosyvoice3"
 
 MANBO_INSTRUCTION = (
@@ -664,14 +665,14 @@ def write_manifest(
 
 def build_client():
     sys.path.insert(0, str(SRC))
-    from multi_tts_voice import MultiTtsWorkerClient, resolve_cosyvoice3_python
+    from multi_tts_voice import MultiTtsWorkerClient, resolve_gptsovits_python
 
     return MultiTtsWorkerClient, MultiTtsWorkerClient.get_instance(
         engine_name=ENGINE_NAME,
-        worker_path=str(SRC / "tts_workers" / "cosyvoice3_worker.py"),
-        venv_python=resolve_cosyvoice3_python(),
+        worker_path=str(SRC / "tts_workers" / "gptsovits_worker.py"),
+        venv_python=resolve_gptsovits_python(),
         model_dir=str(MODEL_DIR),
-        engine_tag="datacenter_security_dialogue_cosyvoice3",
+        engine_tag="gptsovits_v5turbo_datacenter_security_dialogue",
         data_root=str(ROOT / "app_data"),
         worker_log=str(WORKER_LOG),
     )

@@ -3,7 +3,7 @@
 
 The checks intentionally focus on catastrophic synthesis failures (near-silent
 noise, non-finite samples, or severe clipping), not subjective voice quality.
-They are shared by the CosyVoice worker and the disk cache so a bad generation
+They are shared by the clone-engine worker and the disk cache so a bad generation
 cannot be persisted or replayed later.
 """
 

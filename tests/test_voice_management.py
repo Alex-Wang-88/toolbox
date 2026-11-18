@@ -112,7 +112,7 @@ class VoiceCreateApiTests(unittest.TestCase):
                     return_value={"enabled": False},
                 ), mock.patch.object(
                     web_server.gpu_setup,
-                    "check_dependency",
+                    "check_dependency_gptsovits",
                     return_value=(True, "model-dir"),
                 ):
                     response = web_server.app.test_client().get("/api/voices")
@@ -281,12 +281,12 @@ class VoiceCreateApiTests(unittest.TestCase):
             registry = VoiceRegistry(temp_dir)
             source = os.path.join(PROJECT_ROOT, "test_inputs", "voice_changkai_clip8s.wav")
             registry.add_clone(
-                name="常凯申(CosyVoice3)",
+                name="常凯申(GPT-SoVITS V5)",
                 ref_audio_rel=source,
                 duration_sec=8.0,
                 ref_text="测试参考文稿",
                 voice_id="changkai_test",
-                voice_type="cosyvoice3",
+                voice_type="gptsovits",
             )
             web_server.VOICE_REGISTRY = registry
             try:

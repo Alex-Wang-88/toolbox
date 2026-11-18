@@ -2,7 +2,8 @@
 """GPU 资源模式管理：生图/视频生成与音视频/TTS 互斥，切换时智能启停重负载进程。
 
 背景：本机显卡显存有限（桌面 RX 9070 XT 16GB / 笔记本 RTX 5060 8GB）。
-CosyVoice3 Worker 常驻约占 9GB 权重，MOSS-Image 推理峰值约 4GB 且要加载 26GB
+克隆引擎 Worker（GPT-SoVITS V5）常驻要同时加载 GPT + SoVITS + vocoder + BERT/HuBERT
+多份权重并持续占用显存，MOSS-Image 推理峰值约 4GB 且要加载 26GB
 权重到内存，MiniMax H3 视频推理（ComfyUI）要占 ~16GB 显存 + 35GB 内存权重，
 彼此不能同时驻留。
 

@@ -24,10 +24,11 @@ from flask_cors import CORS
 from document_converter import LARGE_GENERATION_CONFIRM_COUNT, SUPPORTED_EXTENSIONS, count_upload_screens, save_upload_as_images
 from hardware_profile import detect_hardware, estimate_label, estimate_seconds, record_actual_run, FIRST_LOAD_OVERHEAD
 from voice_registry import (
-    COSYVOICE_LANGUAGE_LABELS,
+    CLONE_LANGUAGE_LABELS,
     VoiceRegistry,
     Validation,
     normalize_voice_language,
+    normalize_voice_type,
 )
 from ffmpeg_util import resolve_ffmpeg, resolve_ffprobe
 from audio_transcriber import transcribe_audio
@@ -357,7 +358,7 @@ def estimate_generation_request(image_count, subtitle_mode, voice="default", cha
             True      → 热启动（缓存命中，仅视频合成）
             "auto"    → 自动判断（有 warm 样本时用 warm rate）
 
-    Edge TTS 最多 8 路并发，不能套用本地 CosyVoice3 的逐段推理历史样本。
+    Edge TTS 最多 8 路并发，不能套用本地克隆引擎的逐段推理历史样本。
     """
     if _voice_is_edge(voice):
         return estimate_edge_generation_request(
@@ -2302,19 +2303,12 @@ def list_voices():
     VOICE_REGISTRY.reload()
     settings = gpu_setup.load_gpu_voice_settings(DATA_ROOT)
     gpu_enabled = bool(settings.get("enabled", False))
-    from tts_engine_settings import get_clone_engine, CLONE_ENGINE_GPTSOVITS
+    from tts_engine_settings import get_clone_engine
     active_engine = get_clone_engine(DATA_ROOT)
-    # 两个克隆引擎的就绪状态（供前端引擎切换 UI 与 availability 展示）
-    cosy_dep_ok, cosy_dep_msg = gpu_setup.check_dependency()
+    # 克隆引擎只剩 GPT-SoVITS V5（CosyVoice3 已整体移除），engines 保留为
+    # 单键字典，前端沿用 engines[clone_engine].ready 的读法。
     gsv_dep_ok, _gsv_dir = gpu_setup.check_dependency_gptsovits()
     engines = {
-        "cosyvoice3": {
-            "ready": gpu_enabled and cosy_dep_ok,
-            "reason": "" if (gpu_enabled and cosy_dep_ok) else (
-                "未启用本地克隆（主页 GPU 加速开关未开启）" if not gpu_enabled
-                else f"CosyVoice3 依赖未就绪：{cosy_dep_msg or '权重/venv/Matcha-TTS 缺失'}"
-            ),
-        },
         "gptsovits": {
             "ready": gpu_enabled and gsv_dep_ok,
             "reason": "" if (gpu_enabled and gsv_dep_ok) else (
@@ -2325,40 +2319,60 @@ def list_voices():
     }
     clone_ready = bool(engines.get(active_engine, {}).get("ready"))
     clone_reason = engines.get(active_engine, {}).get("reason", "")
-    voices = [
-        {
+
+    def _ref_audio_ready(meta):
+        """克隆音色的参考音频是否真的还在磁盘上。
+
+        注册表里存的可能是相对 voice_dir 的路径，也可能是历史遗留的绝对路径；
+        两种都要实地检查，否则音色清单会谎报"可用"。
+        """
+        rel = getattr(meta, "ref_audio", "") or ""
+        if not rel:
+            return False
+        path = rel if os.path.isabs(rel) else os.path.join(VOICE_REGISTRY.voice_dir, rel)
+        return os.path.isfile(path)
+
+    def _voice_state(meta):
+        """返回 (available, availability_reason, singing_available)。
+
+        优先级：引擎未就绪 > 参考音频缺失。引擎问题更根本，先说引擎。
+        """
+        if meta.type == "cloud_parallel":
+            return True, "", False
+        if meta.type != "gptsovits":
+            return False, f"未知音色类型：{meta.type}", False
+        ref_ok = _ref_audio_ready(meta)
+        if not clone_ready:
+            return False, clone_reason, False
+        if not ref_ok:
+            return False, "参考音频缺失，请重新上传该音色", False
+        return True, "", meta.status == "ready"
+
+    voices = []
+    for v in VOICE_REGISTRY.list_voices():
+        available, reason, singing_ok = _voice_state(v)
+        voices.append({
             "id": v.id,
             "name": v.name,
             "type": v.type,
             "status": v.status,
             "deletable": v.deletable,
-            "available": (
-                v.type == "cloud_parallel"
-                or (v.type == "cosyvoice3" and clone_ready)
-            ),
-            "availability_reason": (
-                "" if (v.type == "cloud_parallel" or clone_ready) else clone_reason
-            ),
-            # Singing VC only needs the persisted reference clip; it does not
-            # need the CosyVoice TTS worker to be enabled for this request.
-            "singing_available": (
-                v.type == "cosyvoice3"
-                and v.status == "ready"
-                and bool(getattr(v, "ref_audio", ""))
-            ),
+            "available": available,
+            "availability_reason": reason,
+            # 唱歌转换只用落盘的参考音频，不要求在本次请求里启用 TTS Worker。
+            "singing_available": singing_ok,
             "language": getattr(v, "language", "") or "",
             "language_label": (
-                COSYVOICE_LANGUAGE_LABELS.get(getattr(v, "language", ""), "")
-                if v.type == "cosyvoice3" else ""
+                CLONE_LANGUAGE_LABELS.get(getattr(v, "language", ""), "")
+                if v.type == "gptsovits" else ""
             ),
             "edge_voice": getattr(v, "edge_voice", "") or "",
             "gender": getattr(v, "gender", "") or "",
-            "group": getattr(v, "group", "") or (
-                "cosyvoice3" if v.type == "cosyvoice3" else "edge"
+            # 旧数据里的 group 可能仍是 cosyvoice3，统一归一化后返回
+            "group": normalize_voice_type(getattr(v, "group", "")) or (
+                "gptsovits" if v.type == "gptsovits" else "edge"
             ),
-        }
-        for v in VOICE_REGISTRY.list_voices()
-    ]
+        })
     return jsonify({
         "voices": voices,
         "clone_engine": active_engine,
@@ -2386,12 +2400,13 @@ def _tts_check_voice(voice):
     settings = gpu_setup.load_gpu_voice_settings(DATA_ROOT)
     if not settings.get("enabled", False):
         return False, "所选本地音色不可用，请先开启 GPU 语音加速并完成依赖安装"
-    from tts_engine_settings import get_clone_engine, CLONE_ENGINE_GPTSOVITS
-    active_engine = get_clone_engine(DATA_ROOT)
-    dep_ok, _ = gpu_setup.check_dependency_for(active_engine)
+    dep_ok, _ = gpu_setup.check_dependency_for()
     if not dep_ok:
-        label = "GPT-SoVITS V5" if active_engine == CLONE_ENGINE_GPTSOVITS else "CosyVoice3"
-        return False, f"当前克隆引擎 {label} 依赖未就绪，请检查权重 / venv，或在主页切换克隆引擎"
+        return False, "GPT-SoVITS V5 依赖未就绪，请检查仓库 / 权重 / venv（见 docs/PORTABILITY.md）"
+    rel = getattr(meta, "ref_audio", "") or ""
+    ref_path = rel if os.path.isabs(rel) else os.path.join(VOICE_REGISTRY.voice_dir, rel)
+    if not rel or not os.path.isfile(ref_path):
+        return False, "该音色的参考音频缺失，请重新上传后再使用"
     return True, ""
 
 
@@ -2782,8 +2797,8 @@ def _resolve_singing_voice_reference(voice_id):
     meta = VOICE_REGISTRY.get_voice(voice_id or "")
     if meta is None:
         return None, None, "所选音色不存在，请先在 TTS 页面创建克隆音色"
-    if getattr(meta, "type", "") != "cosyvoice3":
-        return None, None, "AI 唱歌目前只支持 CosyVoice3 本地克隆音色"
+    if getattr(meta, "type", "") != "gptsovits":
+        return None, None, "AI 唱歌需要本地克隆音色（云端 Edge 音色没有参考音频）"
     if getattr(meta, "status", "ready") != "ready":
         return None, None, "所选克隆音色还没有准备好，请稍后重试"
     rel = getattr(meta, "ref_audio", "") or ""
@@ -3383,7 +3398,7 @@ def transcribe_voice_reference():
 @app.route("/api/voices/create", methods=["POST"])
 @queued_request("voice_create", "创建克隆音色", "/tts#advanced/voice", mode=MODE_VIDEO)
 def create_voice():
-    """上传、自动剪切并注册一个 CosyVoice3 零样本克隆音色。"""
+    """上传、自动剪切并注册一个 GPT-SoVITS V5 零样本克隆音色。"""
     file = request.files.get("file")
     name = (request.form.get("name") or "").strip()
     ref_text = (request.form.get("ref_text") or "").strip()
@@ -3482,18 +3497,18 @@ def create_voice():
             language=stored_language,
             ref_text=ref_text,
             voice_id=voice_id,
-            voice_type="cosyvoice3",
+            voice_type="gptsovits",
         )
         return jsonify({
             "ok": True,
             "voice": {
                 "id": voice_id,
                 "name": name,
-                "type": "cosyvoice3",
+                "type": "gptsovits",
                 "status": "ready",
                 "deletable": True,
                 "language": stored_language,
-                "language_label": COSYVOICE_LANGUAGE_LABELS.get(stored_language, ""),
+                "language_label": CLONE_LANGUAGE_LABELS.get(stored_language, ""),
             },
             "processing": {
                 "source_duration_sec": prepared["source_duration_sec"],
@@ -3550,9 +3565,9 @@ def download_voice(voice_id):
     meta = VOICE_REGISTRY.get_voice(voice_id)
     if meta is None:
         return jsonify({"error": "音色不存在"}), 404
-    # 仅 CosyVoice3 克隆音色支持导出参考音频（cloud_parallel 是云端模型，本地无文件）
-    if getattr(meta, "type", "") != "cosyvoice3":
-        return jsonify({"error": "仅支持导出 CosyVoice3 克隆音色的参考音频"}), 400
+    # 仅本地克隆音色支持导出参考音频（cloud_parallel 是云端模型，本地无文件）
+    if getattr(meta, "type", "") != "gptsovits":
+        return jsonify({"error": "仅支持导出本地克隆音色的参考音频"}), 400
 
     rel = getattr(meta, "ref_audio", "")
     if not rel:
@@ -3632,21 +3647,13 @@ def tts_cache_clear():
         return jsonify({"success": False, "error": str(exc)}), 500
 
 
-# ===================== 克隆引擎切换（GPT-SoVITS V5 / CosyVoice3）=====================
+# ===================== 克隆引擎状态（GPT-SoVITS V5）=====================
 def _clone_engines_status():
-    """两个克隆引擎的就绪状态（供切换 UI）。"""
+    """克隆引擎就绪状态（CosyVoice3 移除后只剩 GPT-SoVITS V5 一个键）。"""
     settings = gpu_setup.load_gpu_voice_settings(DATA_ROOT)
     gpu_enabled = bool(settings.get("enabled", False))
-    cosy_dep_ok, cosy_dep_msg = gpu_setup.check_dependency()
     gsv_dep_ok, _ = gpu_setup.check_dependency_gptsovits()
     return {
-        "cosyvoice3": {
-            "ready": gpu_enabled and cosy_dep_ok,
-            "reason": "" if (gpu_enabled and cosy_dep_ok) else (
-                "未启用本地克隆（主页 GPU 加速开关未开启）" if not gpu_enabled
-                else f"CosyVoice3 依赖未就绪：{cosy_dep_msg or '权重/venv/Matcha-TTS 缺失'}"
-            ),
-        },
         "gptsovits": {
             "ready": gpu_enabled and gsv_dep_ok,
             "reason": "" if (gpu_enabled and gsv_dep_ok) else (
@@ -3672,25 +3679,22 @@ def tts_clone_engine_get():
 
 @app.route("/api/tts/clone-engine", methods=["PUT"])
 def tts_clone_engine_set():
-    """切换克隆引擎；切换后回收旧引擎 Worker 以释放 GPU 显存（8GB 卡双 Worker 常驻会爆显存）。
+    """设置克隆引擎。
 
-    缓存键含 engine_tag + 模型哈希，切换引擎不会串缓存。
+    CosyVoice3 移除后只剩 GPT-SoVITS V5，接口保留以兼容既有前端与脚本：
+    传入 ``gptsovits``（或历史值 ``cosyvoice3``）都会被接受并落盘为 gptsovits，
+    因此不会再发生引擎切换，也不存在双 Worker 争显存的问题。
     """
     from tts_engine_settings import get_clone_engine, set_clone_engine, CLONE_ENGINES
     if task_queue.busy:
-        return jsonify({"success": False, "error": "请在队列空闲后切换克隆引擎"}), 409
+        return jsonify({"success": False, "error": "请在队列空闲后再修改克隆引擎设置"}), 409
     data = request.get_json(silent=True) or {}
-    engine = (data.get("engine") or "").strip().lower()
-    if engine not in CLONE_ENGINES:
-        return jsonify({"success": False, "error": f"未知克隆引擎: {engine}（可选: {'/'.join(CLONE_ENGINES)}）"}), 400
-    previous = get_clone_engine(DATA_ROOT)
-    active = set_clone_engine(DATA_ROOT, engine)
-    if active != previous:
-        try:
-            from multi_tts_voice import MultiTtsWorkerClient
-            MultiTtsWorkerClient.shutdown_instance(previous)
-        except Exception as exc:
-            print(f"[WARN] 切换引擎时回收旧 Worker 失败: {exc}")
+    try:
+        previous = get_clone_engine(DATA_ROOT)
+        active = set_clone_engine(DATA_ROOT, data.get("engine") or "")
+    except ValueError:
+        available = "/".join(CLONE_ENGINES)
+        return jsonify({"success": False, "error": f"未知克隆引擎（可选: {available}）"}), 400
     return jsonify({
         "success": True,
         "data": {"clone_engine": active, "previous": previous, "engines": _clone_engines_status()},
@@ -3702,7 +3706,7 @@ import atexit
 
 
 def _shutdown_worker_on_exit():
-    """程序退出时关闭克隆引擎 Worker 子进程（GPT-SoVITS / CosyVoice3），释放 GPU 显存。
+    """程序退出时关闭克隆引擎 Worker 子进程（GPT-SoVITS V5），释放 GPU 显存。
 
     Worker 常驻并占用显存，正常退出（Ctrl+C / 进程结束）不会自动向 Worker 发
     shutdown，Windows 下子进程也不随父进程自动终止，会残留为孤儿进程持续占卡。
@@ -3734,6 +3738,6 @@ if __name__ == "__main__":
     print("按 Ctrl+C 停止服务")
     print("==========================================\n")
     # 关闭 debug + reloader：debug 模式会暴露 Werkzeug debugger（Pin 泄漏），
-    # reloader 会启动父子进程导致 CosyVoice3 Worker 被启动两次占双倍显存。
+    # reloader 会启动父子进程导致 GPT-SoVITS Worker 被启动两次占双倍显存。
     # 推荐通过 start.bat / app_launcher.py 启动（已是 debug=False）。
     app.run(host="127.0.0.1", port=5000, debug=False, use_reloader=False)

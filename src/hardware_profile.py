@@ -36,7 +36,7 @@ SPARSE_SAMPLE_FACTORS = {
     "on": 1.05,
     "all": 1.05,
 }
-# cosyvoice3 首次加载固定开销（与图片数无关，每次启动 worker 都会触发一次）。
+# 本地克隆引擎（GPT-SoVITS V5）首次加载固定开销（与图片数无关，每次启动 worker 都会触发一次）。
 # 从 estimate_tts_time.ENGINE_MODEL_LOAD 同口径，实测 fp16 权重加载 GPU 约 30–60s。
 FIRST_LOAD_OVERHEAD = 45
 
@@ -389,7 +389,7 @@ def calibrated_mode_rates(profile):
     per_mode = {}
 
     for sample in samples:
-        # 本函数服务于 CosyVoice3 本地估算。旧样本没有 voice_mode，无法可靠
+        # 本函数服务于本地克隆（GPT-SoVITS V5）估算。旧样本没有 voice_mode，无法可靠
         # 区分 Edge 与克隆，因此宁可忽略，避免高速云端样本污染本地推理速率。
         if sample.get("voice_mode") != "clone":
             continue

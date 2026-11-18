@@ -285,7 +285,7 @@ if existing is None:
     registry.add_clone(
         name="常凯申(CosyVoice3)", ref_audio_rel=REF_CLIP,
         duration_sec=8.0, language="zh", ref_text=ref_text,
-        voice_id=VOICE_ID_COSY, voice_type="cosyvoice3",
+        voice_id=VOICE_ID_COSY, voice_type="gptsovits",
     )
     print(f"  [OK] 已注册 {VOICE_ID_COSY}", flush=True)
 else:
@@ -310,7 +310,7 @@ results.append(res_b)
 # ── 释放 CosyVoice3 Worker 显存 ──
 _stage("释放 CosyVoice3 Worker 显存")
 try:
-    MultiTtsWorkerClient.shutdown_instance("cosyvoice3")
+    MultiTtsWorkerClient.shutdown_instance("gptsovits_v5turbo")
     print("  [OK] 已 shutdown cosyvoice3 实例", flush=True)
 except Exception as e:
     print(f"  [WARN] shutdown 异常: {e}", flush=True)

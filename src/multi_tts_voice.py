@@ -2,8 +2,8 @@
 """多引擎 TTS 常驻 Worker 客户端封装层（跨进程 IPC，通用化）。
 
 设计要点：
-- 通用化**参数化**为任意引擎（当前仅 CosyVoice3）。
-- 主流程（Python 3.13）绝不 import torch / cosyvoice：模型在引擎专属
+- 通用化**参数化**为任意引擎（当前仅 GPT-SoVITS V5）。
+- 主流程（Python 3.13）绝不 import torch / TTS：模型在引擎专属
   独立 venv 的 Worker 子进程中加载，主流程仅通过 stdin/stdout JSONL 通信。
 - 复用 tts_worker_protocol 的协议常量与消息辅助（命令名/状态机/序列化）。
 - 复用 tts_cache.TtsCacheManager，并通过子类把 engine_tag + ref_text 叠加进缓存键，
@@ -12,7 +12,7 @@
 - 崩溃重启：Worker 崩溃后自动重启一次（_auto_restarted 标志防无限重试）。
 
 与通用 Worker 的差异：
-- CosyVoice3 零样本克隆需要 ref_text（prompt_text），因此本客户端 synthesize
+- 零样本克隆需要 ref_text（prompt_text），因此本客户端 synthesize
   额外接收 ref_text 并透传给 Worker。
 - venv / worker 路径由配置注入，不写死在模块级常量。
 """
@@ -68,53 +68,6 @@ def _resolve_worker_stderr(log_path: str = None):
 
 
 # ---- venv python 解析（指向 tts_poc/ 下的独立 venv）----
-
-def _resolve_venv_python(env_var: str) -> str:
-    """按优先级解析 CosyVoice venv 的 python 可执行文件（跨平台兼容）。
-
-    探测顺序（任一存在即返回绝对路径）：
-    1. 环境变量指定的 python（COSYVOICE_VENV / COSYVOICE3_VENV）
-    2. tts_poc/venv_cosyvoice/Scripts/python.exe   （Windows venv）
-    3. tts_poc/venv_cosyvoice/bin/python            （Linux/macOS venv）
-    4. 当前解释器 sys.executable（兜底）
-
-    即使克隆因无 CUDA 不可用，也能找到一个解释器，避免 Linux/macOS 因
-    “找不到 .exe” 直接崩溃（真正的可用性由 gpu_setup.check_dependency 门禁决定）。
-    """
-    env = os.environ.get(env_var, "").strip()
-    if env and os.path.isfile(env):
-        return os.path.realpath(env)
-    venv_dir = os.path.join(_project_root(), "tts_poc", "venv_cosyvoice")
-    candidates = [
-        os.path.join(venv_dir, "Scripts", "python.exe"),
-        os.path.join(venv_dir, "bin", "python"),
-        os.path.join(venv_dir, "bin", "python3"),
-    ]
-    for c in candidates:
-        rc = os.path.realpath(c)
-        if os.path.isfile(rc):
-            return rc
-    # 最后兜底：当前解释器（保证 Linux/macOS 不会因“找不到 exe”崩溃）
-    return os.path.realpath(sys.executable) if os.path.isfile(sys.executable) else None
-
-
-def resolve_cosyvoice_python() -> str:
-    """解析 CosyVoice 运行环境的 python 可执行文件（CosyVoice3 复用）。"""
-    return _resolve_venv_python("COSYVOICE_VENV")
-
-
-def resolve_cosyvoice3_python() -> str:
-    """解析 CosyVoice3 运行环境的 python 可执行文件（复用 CosyVoice 的 venv）。
-
-    CosyVoice3 与 CosyVoice2 共享同一份 CosyVoice 仓库代码（CosyVoice3 继承自
-    CosyVoice2），仅权重不同，因此直接复用 venv_cosyvoice。
-    """
-    # 优先用专属环境变量，其次复用 CosyVoice 的 venv 解析逻辑
-    env = os.environ.get("COSYVOICE3_VENV", "").strip()
-    if env and os.path.isfile(env):
-        return os.path.realpath(env)
-    return resolve_cosyvoice_python()
-
 
 def resolve_gptsovits_python() -> str:
     """解析 GPT-SoVITS 运行环境的 python 可执行文件（venv_gptsovits / Python 3.11）。
@@ -229,6 +182,15 @@ class MultiTtsWorkerClient:
         for name in list(cls._instances.keys()):
             cls.shutdown_instance(name)
 
+    @classmethod
+    def snapshot_instances(cls):
+        """(engine_name, client) 快照，**不触发实例创建**。
+
+        不要用 get_instance 遍历：它需要完整 cfg（缺参抛 TypeError），且会顺手新建实例。
+        """
+        with cls._instances_lock:
+            return list(cls._instances.items())
+
     # ---- 缓存 ----
     @property
     def cache_manager(self):
@@ -335,6 +297,31 @@ class MultiTtsWorkerClient:
         except Exception:
             pass
         return {"state": self._state.value, "model_loaded": False}
+
+    def probe_loaded(self, timeout: float = 2.0):
+        """返回 True（已加载）/ False（明确未加载）/ None（无法确认）。
+
+        与 ``get_state()`` 的区别：get_state 在超时或异常时返回 ``model_loaded=False``
+        （fail-open），调用方会误以为显存已空而跳过卸载。这里把「无法确认」显式区分出来，
+        调用方按 fail-closed 处理——保守地再卸一次，``unload_model()`` 是幂等的。
+        """
+        if not self.is_alive():
+            return False
+        try:
+            resp = self._send_command(CMD_HEALTH, timeout=timeout)
+        except Exception:
+            return None
+        if not resp or not resp.get("ok"):
+            return None
+        data = resp.get("data") or {}
+        if data.get("model_loaded"):
+            return True
+        state = str(data.get("state") or "").upper()
+        if state in {"READY", "LOADED", "MODEL_LOADED", "LOADING"}:
+            return True
+        if state in {"NOT_STARTED", "MODEL_NOT_LOADED", "IDLE", "STOPPED", "ERROR"}:
+            return False
+        return None
 
     def load_model(self) -> dict:
         self._ensure_started()

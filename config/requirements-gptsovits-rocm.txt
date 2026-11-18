@@ -1,7 +1,8 @@
 # GPT-SoVITS V5 推理依赖（AMD ROCm / Windows 适配版）
 # 基于上游 requirements.txt 裁剪：
-#   - torch/torchaudio 由 venv_cosyvoice 复用（2.9.1+rocm7.2.1，同为 cp312），
-#     此处不声明，避免把 CUDA 版装回来。
+#   - torch/torchaudio 本文件不声明：需先在 venv_gptsovits 内装 ROCm 版，例如
+#     pip install torch torchaudio --index-url https://download.pytorch.org/whl/rocm6.2
+#     （2026-11-16 起 venv_cosyvoice 已随 CosyVoice3 一起删除，不再有可复用的共享环境）
 #   - onnxruntime-gpu -> onnxruntime(CPU)：Windows ROCm 不提供 onnx EP。
 #   - 裁掉 tensorboard/gradio/fastapi/funasr/pyopenjtalk/python_mecab_ko。
 #   - matplotlib 必须 <3.9，否则会把 numpy 升到 2.x，违反 torchmetrics<=1.5 与

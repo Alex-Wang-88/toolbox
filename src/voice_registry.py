@@ -8,9 +8,12 @@
 - 参考音频预处理（转 22050Hz 单声道 wav）
 
 注意：本模块**不 import torch / TTS**，避免在未安装或不可用环境下拖垮 import。
-本地克隆引擎为 CosyVoice3（跨进程常驻 Worker），音色 type 仅两类：
+本地克隆引擎为 GPT-SoVITS V5（跨进程常驻 Worker），音色 type 仅两类：
 - ``cloud_parallel``：云端 Edge TTS 并行（默认兜底）
-- ``cosyvoice3``：CosyVoice 3 零样本本地克隆（独立 venv 常驻 Worker，复用 venv_cosyvoice，prompt_text 需 ``<|endofprompt|>`` 指令前缀）
+- ``gptsovits``：GPT-SoVITS V5 零样本本地克隆（独立 venv 常驻 Worker，需 ref_text）
+
+历史的 ``cosyvoice3`` 类型在读取时归一化为 ``gptsovits``（见
+``LEGACY_VOICE_TYPE_ALIASES``），旧 voices.json 无需手工迁移。
 """
 
 import os
@@ -57,13 +60,24 @@ def _cross_process_lock(path):
 
 
 # 允许保留的运行时音色类型白名单；其余（legacy / 未知 / 缺失 type）一律 purge。
-# - cloud_parallel     : 云端 Edge TTS 并行（默认/兜底）
-# - cosyvoice3         : CosyVoice 3 零样本克隆（独立 venv 常驻 Worker，需 ref_text，复用 venv_cosyvoice）
-ALLOWED_VOICE_TYPES = {"cloud_parallel", "cosyvoice3"}
+# - cloud_parallel : 云端 Edge TTS 并行（默认/兜底）
+# - gptsovits      : GPT-SoVITS V5 零样本克隆（独立 venv 常驻 Worker，需 ref_text）
+ALLOWED_VOICE_TYPES = {"cloud_parallel", "gptsovits"}
 
-# CosyVoice3 的零样本克隆 / 跨语言生成覆盖范围。``auto`` 只用于参考音频
+# 已退役的引擎名 → 现行类型。旧 voices.json 里的 "cosyvoice3" 在读取时归一化，
+# 否则会被当成"非法类型"整条 purge（_purge_legacy 会连参考音频目录一起删）。
+LEGACY_VOICE_TYPE_ALIASES = {"cosyvoice3": "gptsovits"}
+
+
+def normalize_voice_type(value) -> str:
+    """把历史/大小写不规范的音色类型归一化为白名单内的取值。"""
+    raw = str(value or "").strip().lower()
+    return LEGACY_VOICE_TYPE_ALIASES.get(raw, raw)
+
+
+# 本地克隆音色的零样本克隆 / 跨语言生成覆盖范围。``auto`` 只用于参考音频
 # 语言标记和 Faster-Whisper 的自动识别，不会作为模型语言标签传入推理。
-COSYVOICE_LANGUAGE_OPTIONS = (
+CLONE_LANGUAGE_OPTIONS = (
     ("auto", "自动识别"),
     ("zh", "中文"),
     ("en", "英语"),
@@ -75,14 +89,14 @@ COSYVOICE_LANGUAGE_OPTIONS = (
     ("it", "意大利语"),
     ("ru", "俄语"),
 )
-COSYVOICE_LANGUAGE_CODES = frozenset(code for code, _label in COSYVOICE_LANGUAGE_OPTIONS)
-COSYVOICE_LANGUAGE_LABELS = dict(COSYVOICE_LANGUAGE_OPTIONS)
+CLONE_LANGUAGE_CODES = frozenset(code for code, _label in CLONE_LANGUAGE_OPTIONS)
+CLONE_LANGUAGE_LABELS = dict(CLONE_LANGUAGE_OPTIONS)
 
 
 def normalize_voice_language(value, default="auto"):
     """Return a supported language code, or ``None`` for invalid input."""
     code = str(value or default).strip().lower()
-    return code if code in COSYVOICE_LANGUAGE_CODES else None
+    return code if code in CLONE_LANGUAGE_CODES else None
 
 
 def _now_iso():
@@ -94,18 +108,18 @@ def _now_iso():
 class VoiceMeta:
     id: str
     name: str
-    type: str                       # cloud_parallel | cosyvoice3
+    type: str                       # cloud_parallel | gptsovits
     status: str = "ready"          # ready | training | failed
     deletable: bool = False
-    ref_audio: str = ""            # 相对 voice_dir 的路径（克隆项），CosyVoice3 参考音频
+    ref_audio: str = ""            # 相对 voice_dir 的路径（克隆项），克隆参考音频
     ref_duration_sec: float = 0.0
-    ref_text: str = ""             # CosyVoice3 零样本克隆需要的参考音频原文（prompt_text）
+    ref_text: str = ""             # 零样本克隆需要的参考音频原文（prompt_text）
     language: str = "zh"
     created_at: str = ""
     sovits_lora: str = ""       # 已弃用字段（空=自动）
     edge_voice: str = ""         # cloud_parallel 对应的 edge-tts ShortName
     gender: str = ""             # female | male | child
-    group: str = ""              # edge | cosyvoice3
+    group: str = ""              # edge | gptsovits
 
 
 # 内置 zh-CN Edge TTS 音色清单，作为两个前端页面共享的单一数据源。
@@ -160,9 +174,10 @@ class VoiceRegistry:
     def _load(self) -> dict:
         """读取 voices.json。
 
-        仅保留白名单内的类型（``cloud_parallel`` / ``cosyvoice3``）；
-        类型不在白名单（legacy / 未知 / 缺失 type）的条目先备份整个原始文件为
-        ``voices.json.bak_<时间戳>``，再 purge 后落盘，并返回过滤后的克隆字典。
+        1. 先把历史类型归一化（``cosyvoice3`` → ``gptsovits``）并就地写回；
+        2. 仅保留白名单内的类型（``cloud_parallel`` / ``gptsovits``）；
+           类型不在白名单（legacy / 未知 / 缺失 type）的条目先备份整个原始文件为
+           ``voices.json.bak_<时间戳>``，再 purge 后落盘，并返回过滤后的克隆字典。
         """
         if not os.path.exists(self.json_path):
             return {}
@@ -174,11 +189,39 @@ class VoiceRegistry:
         except Exception:
             return {}
 
+        # 类型迁移必须先于白名单过滤：否则旧 cosyvoice3 条目会被 _purge_legacy
+        # 连参考音频目录一起删掉。
+        migrated = 0
+        for v in raw:
+            if not isinstance(v, dict):
+                continue
+            original = v.get("type")
+            normalized = normalize_voice_type(original)
+            if normalized != original:
+                v["type"] = normalized
+                migrated += 1
+        if migrated:
+            try:
+                self._persist_raw(
+                    raw, note=f"音色类型已升级 {migrated} 条（cosyvoice3 → gptsovits）"
+                )
+            except Exception as exc:
+                print(f"[WARN] 音色类型迁移写回失败: {exc}")
+
         bad = [v for v in raw if isinstance(v, dict) and v.get("type") not in ALLOWED_VOICE_TYPES]
         good = [v for v in raw if isinstance(v, dict) and v.get("type") in ALLOWED_VOICE_TYPES]
         if bad:
             self._purge_legacy(raw, bad)
         return {v["id"]: v for v in good}
+
+    def _persist_raw(self, raw: list, note: str = "") -> None:
+        """把原始条目列表写回 voices.json（用于类型迁移等就地升级）。"""
+        data = {"version": 1, "updated_at": _now_iso(), "voices": raw}
+        with _cross_process_lock(self.json_path):
+            with open(self.json_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+        if note:
+            print(f"[INFO] {note}")
 
     def _purge_legacy(self, raw: list, legacy: list) -> None:
         """备份原始 voices.json，purge 所有 legacy 条目并重写；清理其参考音频目录。
@@ -247,10 +290,11 @@ class VoiceRegistry:
 
     def add_clone(self, name: str, ref_audio_rel: str, duration_sec: float,
                   language: str = "zh", ref_text: str = "", voice_id: str = None,
-                  voice_type: str = "cosyvoice3", sovits_lora: str = "") -> str:
+                  voice_type: str = "gptsovits", sovits_lora: str = "") -> str:
         """注册一个本地克隆音色。
 
-        - ``voice_type``：``cosyvoice3``（CosyVoice3 零样本克隆，需 ref_text）。
+        - ``voice_type``：``gptsovits``（GPT-SoVITS V5 零样本克隆，需 ref_text）；
+          历史取值 ``cosyvoice3`` 会被自动归一化。
         - ``ref_text``：参考音频原文（零样本克隆可留空）。
         - ``ref_audio_rel``：相对 ``voice_dir`` 的参考音频路径（通常 ``<clone_id>/speaker.wav``）。
         """
@@ -258,7 +302,7 @@ class VoiceRegistry:
         meta = VoiceMeta(
             id=vid,
             name=name,
-            type=voice_type,
+            type=normalize_voice_type(voice_type),
             status="ready",
             deletable=True,
             ref_audio=ref_audio_rel,
@@ -370,7 +414,7 @@ class Validation:
         此处统一归一化
         输入差异（采样率 / 声道数 / 比特），避免少样本效果抖动。
         ``max_duration`` > 0 时截取前 N 秒；<= 0 保留完整时长。
-        CosyVoice3 官方建议参考音 3~15 秒，超过 15 秒不会提升质量但增加显存。
+        GPT-SoVITS V5 官方建议参考音 3~15 秒，超过 15 秒不会提升质量但增加显存。
         """
         ffmpeg = self._tool("ffmpeg")
         if not ffmpeg:

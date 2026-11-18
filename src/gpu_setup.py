@@ -119,37 +119,6 @@ def _engine_venv_python(venv_name):
     return None
 
 
-def check_dependency():
-    """本地克隆引擎已统一为 CosyVoice3，真实探测推理依赖是否就绪。
-
-    校验项（与 web_server._cosyvoice3_available 保持一致）：
-    - 权重目录 tts_poc/models/CosyVoice3-0.5B 存在
-    - 关键权重文件齐全（llm.pt / flow.pt / speech_tokenizer_v3.onnx /
-      hift.pt / campplus.onnx / cosyvoice3.yaml）
-    - 推理 venv：tts_poc/venv_cosyvoice/Scripts/python.exe 存在
-    - CosyVoice 引擎代码 + Matcha-TTS 子模块存在
-    全部就位返回 (True, model_dir)，否则 (False, None)。
-    """
-    root = _project_root()
-    model_dir = os.path.normpath(
-        os.path.join(root, "tts_poc", "models", "CosyVoice3-0.5B")
-    )
-    if not os.path.isdir(model_dir):
-        return (False, None)
-    needed = [
-        "llm.pt", "flow.pt", "speech_tokenizer_v3.onnx",
-        "hift.pt", "campplus.onnx", "cosyvoice3.yaml",
-    ]
-    if not all(os.path.isfile(os.path.join(model_dir, f)) for f in needed):
-        return (False, None)
-    if not _engine_venv_python("venv_cosyvoice"):
-        return (False, None)
-    matcha = os.path.join(root, "tts_poc", "CosyVoice", "third_party", "Matcha-TTS")
-    if not os.path.isdir(matcha):
-        return (False, None)
-    return (True, model_dir)
-
-
 def check_dependency_gptsovits():
     """GPT-SoVITS V5 就绪探测（与 check_dependency 同款约定）。
 
@@ -186,11 +155,13 @@ def check_dependency_gptsovits():
     return (True, repo)
 
 
-def check_dependency_for(engine: str):
-    """按引擎名分发就绪探测：gptsovits -> GPT-SoVITS V5；其余 -> CosyVoice3。"""
-    if (engine or "").strip().lower() == "gptsovits":
-        return check_dependency_gptsovits()
-    return check_dependency()
+def check_dependency_for(engine: str = ""):
+    """克隆引擎就绪探测。
+
+    CosyVoice3 已整体移除，克隆引擎只剩 GPT-SoVITS V5；``engine`` 参数保留
+    只是为了不打断既有调用方（以及把旧的 "cosyvoice3" 配置一并映射过来）。
+    """
+    return check_dependency_gptsovits()
 
 
 # ===================== 克隆算力探测（NVIDIA CUDA / AMD ROCm 双后端）=====================
@@ -203,8 +174,11 @@ def check_dependency_for(engine: str):
 
 MIN_CLONE_VRAM_GB = 6.0
 
-# 克隆引擎推理 venv（按优先级探测 ROCm 版 torch）
-CLONE_ENGINE_VENVS = ("venv_cosyvoice", "venv_gptsovits")
+# 需要探测 ROCm 版 torch 的 venv。
+# - venv_gptsovits：本地克隆引擎（GPT-SoVITS V5）专用
+# - venv_cosyvoice：历史共享环境，2026-11-16 随 CosyVoice3 一并删除；
+#   仍留在探测列表里只是为了兼容自建环境（目录不存在会自动跳过）。
+CLONE_ENGINE_VENVS = ("venv_gptsovits", "venv_cosyvoice")
 
 # AMD 显示适配器类 GUID（HKLM\SYSTEM\CurrentControlSet\Control\Class\{...}\000N）
 _DISPLAY_CLASS_KEY = (
@@ -265,7 +239,7 @@ def _windows_amd_adapters():
     return adapters
 
 
-def _rocm_torch_build(venv_name="venv_cosyvoice"):
+def _rocm_torch_build(venv_name="venv_gptsovits"):
     """读取指定 venv 里 torch 的构建信息（不 import torch，直接读 version.py）。
 
     返回 {'venv': , 'torch': '2.9.1+rocm7.2.1', 'hip': '7.2.xxx', 'is_rocm': bool} 或 None。
@@ -372,11 +346,12 @@ def probe_clone_gpu_deep(timeout=300, engine=None):
 
     这是唯一能证明「ROCm 驱动栈 + torch + 显卡」真正串通的检查，
     比读 version.py 更强，但首次 import torch 可能需要十几秒，不要在热路径调用。
-    engine 可传 "gptsovits" 指定用其 venv，缺省用 CosyVoice3 的 venv。
+    engine 可传 "gptsovits" 指定用其 venv（当前克隆引擎的唯一取值），
+    传其他值则探测共享的 venv_cosyvoice（Seed-VC / demucs 等仍在用）。
     """
     venv_name = (
         "venv_gptsovits"
-        if (engine or "").strip().lower() == "gptsovits"
+        if (engine or "gptsovits").strip().lower() == "gptsovits"
         else "venv_cosyvoice"
     )
     venv_py = _engine_venv_python(venv_name)

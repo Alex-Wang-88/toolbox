@@ -9,19 +9,19 @@ SRC = os.path.join(ROOT, "src")
 sys.path.insert(0, SRC)
 os.chdir(ROOT)
 
-from multi_tts_voice import MultiTtsWorkerClient, resolve_cosyvoice3_python
+from multi_tts_voice import MultiTtsWorkerClient, resolve_gptsovits_python
 
-MODEL=os.path.join(ROOT,"tts_poc","models","CosyVoice3-0.5B")
+MODEL=os.path.join(ROOT,"tts_poc","GPT-SoVITS")
 REF=os.path.join(ROOT,"app_data","voices","crystal_cosyvoice3","speaker.wav")
 RT="我們最後天氣怎麼那麼熱愛現在我不知道今年要熱到多久什麼才是個頭真麻煩"
 UNIQ=f"直接测短句{int(time.time())}海边看夕阳"  # 唯一，避免任何缓存
 OUT=os.path.join(ROOT,"_direct_seg.wav")
 
 client=MultiTtsWorkerClient.get_instance(
-    engine_name="cosyvoice3",
-    worker_path=os.path.join(SRC,"tts_workers","cosyvoice3_worker.py"),
-    venv_python=resolve_cosyvoice3_python(),
-    model_dir=MODEL, engine_tag="cosyvoice3", data_root=os.path.join(ROOT,"app_data"),
+    engine_name="gptsovits_v5turbo",
+    worker_path=os.path.join(SRC,"tts_workers","gptsovits_worker.py"),
+    venv_python=resolve_gptsovits_python(),
+    model_dir=MODEL, engine_tag="gptsovits_v5turbo", data_root=os.path.join(ROOT,"app_data"),
 )
 client.set_ref_text(RT)
 t0=time.time()

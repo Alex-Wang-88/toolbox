@@ -27,7 +27,7 @@ def manager(monkeypatch):
     calls = {"tts_shutdown": 0, "imagegen_stop": 0, "videogen_stop": 0}
     monkeypatch.setattr(
         resource_mode, "_shutdown_tts_workers",
-        lambda: calls.__setitem__("tts_shutdown", calls["tts_shutdown"] + 1) or ["cosyvoice3"],
+        lambda: calls.__setitem__("tts_shutdown", calls["tts_shutdown"] + 1) or ["gptsovits_v5turbo"],
     )
     monkeypatch.setattr(resource_mode, "_imagegen_running", lambda: False)
     monkeypatch.setattr(resource_mode, "_videogen_running", lambda: False)
@@ -52,7 +52,7 @@ def test_switch_to_imagegen_stops_tts_workers(manager):
     mgr, calls = manager
     result = mgr.set_mode(MODE_IMAGEGEN, source="ui")
     assert result["ok"] and result["changed"] is True
-    assert result["stopped_tts"] == ["cosyvoice3"]
+    assert result["stopped_tts"] == ["gptsovits_v5turbo"]
     assert calls["tts_shutdown"] == 1
     assert mgr.mode == MODE_IMAGEGEN
 
@@ -78,7 +78,7 @@ def test_switch_to_videogen_stops_tts_and_imagegen(manager):
     mgr, calls = manager
     result = mgr.set_mode(MODE_VIDEOGEN, source="ui")
     assert result["ok"] and result["changed"] is True
-    assert result["stopped_tts"] == ["cosyvoice3"]
+    assert result["stopped_tts"] == ["gptsovits_v5turbo"]
     assert calls["tts_shutdown"] == 1
     assert calls["imagegen_stop"] == 1
     assert mgr.mode == MODE_VIDEOGEN

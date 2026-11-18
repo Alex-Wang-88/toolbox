@@ -66,13 +66,14 @@ DATA_ROOT = os.path.join(ROOT, "app_data")
 OUTPUT_DIR = os.path.join(ROOT, "output")
 DATE_TAG = time.strftime("%Y%m%d")
 
-# 单引擎模式：只跑 CosyVoice3
+# 单引擎模式：只跑 GPT-SoVITS V5（CosyVoice3 已于 2026-11-16 移除）
 ENGINES = [
     {
+        # 音色 id 是 voices.json 里的历史 key，保持不变
         "voice_id": "changkai_cosyvoice3",
-        "voice_name": "常凯申(CosyVoice3)",
-        "type": "cosyvoice3",
-        "model_label": "CosyVoice3",
+        "voice_name": "常凯申(GPT-SoVITS V5)",
+        "type": "gptsovits",
+        "model_label": "GPT-SoVITS V5",
     },
 ]
 
@@ -212,7 +213,7 @@ for idx, eng in enumerate(ENGINES, 1):
     print(f"  [OK] 配音完成，{gen}/{len(audio_info_list)} 页有音频")
     if not audio_info_list or gen == 0:
         print(f"  [ERROR] {model_label} 没有任何成功配音，跳过该引擎")
-        MultiTtsWorkerClient.shutdown_instance(eng["type"])
+        MultiTtsWorkerClient.shutdown_instance("gptsovits_v5turbo")
         continue
 
     # 阶段 4：字幕
@@ -237,7 +238,7 @@ for idx, eng in enumerate(ENGINES, 1):
 
     # 释放该引擎 Worker 显存，再跑下一个
     _stage(f"5.{idx}", f"释放 {model_label} Worker 显存")
-    MultiTtsWorkerClient.shutdown_instance(eng["type"])
+    MultiTtsWorkerClient.shutdown_instance("gptsovits_v5turbo")
     print(f"  [OK] 已释放 {model_label} 显存")
 
     results.append({

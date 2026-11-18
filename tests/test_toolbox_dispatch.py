@@ -3,7 +3,7 @@
 
 重构后（PRD P0-06）：
 - _tts_local_parallel 已废弃，调用时抛 RuntimeError
-- 本地克隆（CosyVoice3）的实际调用统一由 batch_generate_tts 完成
+- 本地克隆（GPT-SoVITS V5）的实际调用统一由 batch_generate_tts 完成
 - Edge TTS 不再作为逐段回退，只保留为整个视频换默认声音的备用
 
 本测试验证 _tts_local_parallel 调用时抛 RuntimeError，引导使用 batch_generate_tts。

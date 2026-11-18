@@ -7,13 +7,12 @@
 - stdout: 仅输出 JSON 响应/事件（库内部的杂散 print 全部重定向到 stderr）
 - stderr: 输出所有日志
 
-与 cosyvoice3_worker 的差异：
+与协议最小实现的差异：
 - 进程 CWD 固定为 GPT-SoVITS 仓库根目录：TTS_Config 默认按
   "GPT_SoVITS/pretrained_models/..." 相对路径解析权重，且 save_configs()
   会把运行时配置写回 GPT_SoVITS/configs/tts_infer.yaml。
 - monkey-patch torchaudio.load：torchaudio 2.11 的 soundfile 后端要求
-  torchcodec（Windows 无 wheel），改用 soundfile 直读 + torchaudio 重采样
-  （与 cosyvoice3_worker 的 frontend.load_wav 补丁同因同解）。
+  torchcodec（Windows 无 wheel），改用 soundfile 直读 + torchaudio 重采样。
 - 零样本克隆输入: ref_audio + ref_text(prompt_text) + language(prompt_lang)。
 - 使用官方声码器推理，保留真实音素/语义长度、参考音频重采样及版本专属 CFG。
 - 合格的 3~10 秒参考音频原样使用；超长参考裁剪后重新转写，保持音文对应。

@@ -12,9 +12,11 @@
 - **主流程（网页服务 / 图床 / 视频合成）** 跑在 Python 3.13 环境：
   - 开发态：`runtime/python/`（随工程携带的 Windows PE 解释器，已 gitignore）或系统 `python3`；
   - 依赖见 `config/requirements.txt`（已带 `; platform_system == "Windows"` 平台标记）。
-- **CosyVoice3 语音克隆** 跑在**独立 venv**（`tts_poc/venv_cosyvoice`，Python 3.10 / CUDA 12.x）：
-  - 仅通过子进程 + JSON-RPC 调用，**主流程绝不 import torch / cosyvoice**；
-  - 依赖见 `tts_poc/requirements.txt`（**默认锁定 cu128，保证当前开发者 Windows + N 卡环境可用**）。
+- **GPT-SoVITS V5 语音克隆** 跑在**独立 venv**（`tts_poc/venv_gptsovits`，Python 3.11 / cu128）：
+  - 仅通过子进程 + JSON-RPC 调用 `gptsovits_worker.py`，**主流程绝不 import torch / TTS**；
+  - 依赖单独安装（`tts_poc/GPT-SoVITS/requirements.txt`），见第 5 节。
+- `tts_poc/venv_cosyvoice` 已于 2026-11-16 随 CosyVoice3 删除；AI 唱歌（Seed-VC）与
+  人声分离（demucs）需要另行重建环境（`SINGING_VC_PYTHON` 或 `tts_poc/venv_seed_vc`）。
 - **路径中枢** `src/paths.py` 已是单一事实来源（`PROJECT_ROOT` / `DATA_ROOT` 等），无硬编码绝对路径。
 - **跨平台守卫已就位**：`src/ffmpeg_util.py`（按 `os.name` 选 exe 并回退 PATH）、
   `src/gpu_arbiter.py`（跨平台锁）、`src/document_converter.py`（回退 LibreOffice）、
@@ -43,8 +45,8 @@
 3. `pip install -r config/requirements.txt` 安装主流程依赖；
 4. 激活 `.venv` 并启动。
 
-> 若异机也想用 CosyVoice3 克隆，需另行把 `tts_poc/`（含 `venv_cosyvoice`、`models/`、
-> `CosyVoice` 子模块）整体拷贝或按第 5 节下载（见下）。
+> 若异机也想用本地克隆，需另行把 `tts_poc/GPT-SoVITS`（含 V5 权重）与 `venv_gptsovits`
+> 整体拷贝，或按第 5 节重建（见下）。
 
 ---
 
@@ -72,8 +74,8 @@
    export LOCAL_TTS_FFMPEG_PATH=/opt/ffmpeg/bin/ffmpeg
    ```
    `src/ffmpeg_util.py` 会优先用该路径所在目录探测 `ffmpeg` / `ffprobe`。
-4. **克隆不可用原因**：CosyVoice3 权重 + `torch==2.11.0+cu128` 仅适配 CUDA。Linux + 无 N 卡时，
-   `src/gpu_setup.py:check_dependency()` 探测不到 N 卡 / 无 `venv_cosyvoice`，克隆入口自动灰掉；
+4. **克隆不可用原因**：V5 权重 + `torch` cu128 仅适配 CUDA。Linux + 无 N 卡时，
+   `src/gpu_setup.py:check_dependency_gptsovits()` 探测不到 N 卡 / 无 `venv_gptsovits`，克隆入口自动灰掉；
    主线（Edge TTS 配音 / 视频合成）不受影响。
 
 ---
@@ -107,7 +109,7 @@
 - 视频合成、Edge TTS 配音、`faster-whisper` 本地字幕对齐走 CPU；
 - `src/gpu_setup.py:detect_hardware_capable()` 用 `nvidia-smi` 判定 N 卡，
   **不依赖 torch**，无 GPU 机器安全返回 `(False, ...)`，不会崩溃；
-- 克隆（CosyVoice3）在无 N 卡时由 `check_dependency()` 门禁自动禁用，前端入口灰掉。
+- 克隆（GPT-SoVITS V5）在无 N 卡时由 `check_dependency_gptsovits()` 门禁自动禁用，前端入口灰掉。
 
 **克隆降级替代方案**：无 N 卡时创建克隆音色请改用 **Edge TTS** 的预设音色（无需本地模型）。
 
@@ -118,24 +120,27 @@ export APP_VARIANT=cpu
 （`variant.txt` 为构建变体标记，已被 `.gitignore` 排除，属临时状态，不影响源码可移植性。）
 
 **torch / onnxruntime 跨平台说明**（重要，勿改默认）：
-- `tts_poc/requirements.txt` 默认 `torch==2.11.0+cu128` + `onnxruntime-gpu==1.27.0`，
-  **保持不动**以保证当前 Windows + N 卡开发环境可用；
-- 无 N 卡机器若要在 `tts_poc` venv 内跑（一般没必要，因为主线不依赖 torch），可改装 CPU 版：
+- `venv_gptsovits` 内是 `torch 2.11.0+cu128`（实测 `torch.cuda.is_available()` 为 True），
+  V5 推理依赖它，**保持不动**以保证当前 Windows + N 卡开发环境可用；
+- 无 N 卡机器若要在该 venv 内跑（一般没必要，因为主线不依赖 torch），可改装 CPU / ROCm 版：
   ```bash
   pip install torch==2.11.0+cpu torchaudio==2.11.0+cpu --index-url https://download.pytorch.org/whl/cpu
   pip install onnxruntime==1.27.0   # 非 -gpu
+  # AMD 卡：按 config/requirements-gptsovits-rocm.txt 的说明装 ROCm 版 torch
   ```
   该改动**仅本机生效**（tts_poc/ 已 gitignore），不会污染仓库默认依赖。
 
 ---
 
-## 5. 模型权重分发（9.1GB `tts_poc/models/`）
+## 5. 模型权重分发（`tts_poc/GPT-SoVITS` + `venv_gptsovits`）
 
-`tts_poc/`（含 `venv_cosyvoice`、9.1GB 模型权重、`CosyVoice` 子模块）被 `.gitignore` 排除，
-**不进 GitHub**。分发方式二选一：
+`tts_poc/`（含 `GPT-SoVITS` 仓库、V5 权重、`venv_gptsovits`，以及 `Seed-VC` 源码）
+被 `.gitignore` 排除，**不进 GitHub**。分发方式二选一：
 
-1. **整体拷贝**：把 `tts_poc/` 目录从开发机直接拷到目标机的项目根下（保持 `tts_poc/models/CosyVoice3-0.5B/`
-   权重文件齐全：`llm.pt` / `flow.pt` / `speech_tokenizer_v3.onnx` / `hift.pt` / `campplus.onnx` / `cosyvoice3.yaml`）；
+1. **整体拷贝**：把 `tts_poc/` 目录从开发机直接拷到目标机的项目根下（保持
+   `tts_poc/GPT-SoVITS/GPT_SoVITS/pretrained_models/` 权重齐全：`s1v3.ckpt`、
+   `gsv-v5-pretrained/s2Gv5turbo.pth`、`gsv-v5-pretrained/vocoder.pth`、
+   `chinese-hubert-base`、`chinese-roberta-wwm-ext-large`）；
 2. **下载脚本**：提供一个从对象存储 / HuggingFace 拉取权重的脚本（本仓库未内置，按需自行补充）。
 
 > 仅当目标机是 Windows + N 卡且需要克隆时才必须分发 `tts_poc/`；单纯跑主线（Linux/macOS/无 GPU）
@@ -182,13 +187,17 @@ export APP_VARIANT=cpu
 
 ## 8. 已知残留 / 局限（诚实记录）
 
-- `tts_poc/requirements.txt`、`tts_poc/`（含 `venv_cosyvoice`、`models/`）被 gitignore，
-  **不会进 GitHub**；其上 `pynini` 改成 PyPI 包名仅在本机生效。若日后将 `tts_poc/` 纳入版本控制，
-  该修复会自动生效；否则需在目标机手动处理 `pynini` 安装（Windows 可用本地 wheel，
-  Linux/macOS 用 PyPI）。
+- `tts_poc/`（含 `GPT-SoVITS` 权重、`venv_gptsovits`、`Seed-VC`）被 gitignore，
+  **不会进 GitHub**；目标机需按第 5 节自行拷贝或重建。
+- **2026-11-16 起 CosyVoice3 已整体移除**：`tts_poc/models/CosyVoice3-0.5B`（9.1GB）、
+  `tts_poc/CosyVoice` 仓库、`tts_poc/venv_cosyvoice`、`cosyvoice3_worker.py`、
+  `requirements-cosyvoice-rocm.txt` 与 `tts_poc/cosyvoice_poc.py` / `requirements.txt` 均已删除。
+- **由此产生的连带缺口（诚实记录）**：AI 唱歌（Seed-VC）、人声/伴奏分离（demucs）、
+  音高提取（RMVPE）原先都跑在 `venv_cosyvoice` 里，现在需要重建独立环境
+  （`SINGING_VC_PYTHON` / `tts_poc/venv_seed_vc`）才能恢复，页面会如实显示不可用。
 - `app_data/hardware_profile.json`（运行时画像）内含探测到的 `ffmpeg_path` 绝对路径，
   但位于 `app_data/`（已 gitignore），**不会提交**；源码逻辑优先返回 PATH 裸命令名，不再主动落盘绝对路径。
-- 语音克隆（CosyVoice3）**硬性依赖 CUDA + Windows 开发环境**，Linux/macOS/无 N 卡机器上不可用，
+- 语音克隆（GPT-SoVITS V5）**硬性依赖 CUDA**，Linux/macOS/无 N 卡机器上不可用，
   属设计预期，由门禁自动禁用，不影响主线。
 - `runtime/python/` 为 Windows PE 解释器，仅 Windows 可用；Linux/macOS 自愈逻辑回退系统 `python3`。
 

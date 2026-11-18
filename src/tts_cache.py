@@ -29,7 +29,7 @@ from audio_quality import analyze_wav_file
 
 # 缓存格式版本号（代码变更时手动递增，使所有旧缓存失效）
 _CACHE_VERSION = "tts_cache_v1"
-# 静音 WAV 采样率：22050Hz（与 CosyVoice3 输出一致）
+# 静音 WAV 采样率：22050Hz（历史沿用值，不随克隆引擎变更）
 SILENCE_WAV_SR = 22050
 SILENCE_WAV_CHANNELS = 1
 
@@ -127,7 +127,9 @@ class TtsCacheManager:
             normalized_text,
             f"speed={float(speed):.2f}",
             "fp16=true",
-            "api=cosyvoice3_v2",
+            # 引擎无关的基准标记；实际引擎由子类（MultiTtsCacheManager）追加
+            # engine_tag，所以换引擎时旧缓存自然不命中。
+            "api=tts_v1",
         ]
         raw = "|".join(parts).encode("utf-8")
         return hashlib.sha256(raw).hexdigest()

@@ -885,7 +885,7 @@ def _audio_duration_local(path: str) -> float:
     return _wav_duration_local(path)
 
 def batch_generate_tts(speech_dict: Dict[int, str], image_info_list: List[Dict]=None, voice: str='default', data_root: str=None, speech_speed: float=1.0, progress_callback=None) -> List[Dict]:
-    """生成全部配音（分段级缓存 + 克隆引擎 Worker 常驻：GPT-SoVITS V5 / CosyVoice3）。
+    """生成全部配音（分段级缓存 + GPT-SoVITS V5 Worker 常驻）。
 
 重构后流程：
 1. 对每页文本用 TextSegmenter 分段
@@ -925,7 +925,7 @@ def batch_generate_tts(speech_dict: Dict[int, str], image_info_list: List[Dict]=
         return _tts_edge_parallel(
             speech_dict, image_info_list, speech_speed, edge_voice=selected_edge_voice
         )
-    if meta.type != 'cosyvoice3':
+    if meta.type != 'gptsovits':
         print(f'[WARN] 音色类型 {meta.type} 未支持，回退 Edge TTS')
         selected_edge_voice = meta.edge_voice if meta and meta.edge_voice else VOICE
         return _tts_edge_parallel(
@@ -944,37 +944,28 @@ def batch_generate_tts(speech_dict: Dict[int, str], image_info_list: List[Dict]=
     cache_mgr = None
     ref_text_for_synth = ''
     from paths import PROJECT_ROOT, SRC_DIR
-    # 克隆引擎选择（GPT-SoVITS V5 / CosyVoice3）：音色的 ref_audio + ref_text 与
-    # 引擎无关，可互换；激活引擎由 tts_engine_settings 决定，未就绪时回落 CosyVoice3。
-    from tts_engine_settings import get_clone_engine, CLONE_ENGINE_GPTSOVITS
-    active_engine = get_clone_engine(data_root)
-    if active_engine == CLONE_ENGINE_GPTSOVITS:
-        from gpu_setup import check_dependency_gptsovits
-        gsv_ok, _gsv_dir = check_dependency_gptsovits()
-        if not gsv_ok:
-            print('[WARN] GPT-SoVITS V5 未就绪（缺仓库/权重/venv），克隆引擎回落 CosyVoice3')
-            active_engine = 'cosyvoice3'
-    if active_engine == CLONE_ENGINE_GPTSOVITS:
-        from multi_tts_voice import MultiTtsWorkerClient, resolve_gptsovits_python
-        # V5 变体（v5turbo=4步蒸馏速度版 / v5dev=32步标准版）：与 Worker 同源读取
-        # 环境变量 GPTSOVITS_VERSION；版本编入 engine_name/engine_tag，dev/turbo 缓存互不串。
-        gsv_version = os.environ.get('GPTSOVITS_VERSION', 'v5turbo').strip().lower()
-        if gsv_version not in ('v5dev', 'v5turbo'):
-            gsv_version = 'v5turbo'
-        # model_dir=仓库根目录（Worker 以其为 CWD 并作为 --model_dir）
-        gsv_repo = os.path.normpath(os.path.join(PROJECT_ROOT, 'tts_poc', 'GPT-SoVITS'))
-        client = MultiTtsWorkerClient.get_instance(engine_name=f'gptsovits_{gsv_version}', worker_path=os.path.join(SRC_DIR, 'tts_workers', 'gptsovits_worker.py'), venv_python=resolve_gptsovits_python(), model_dir=gsv_repo, engine_tag=f'gptsovits_{gsv_version}', data_root=data_root)
-        ref_text_for_synth = meta.ref_text or ''
-        client.set_ref_text(ref_text_for_synth)
-        client.set_language(getattr(meta, 'language', '') or '')
-        cache_mgr = client.cache_manager
-    else:
-        from multi_tts_voice import MultiTtsWorkerClient, resolve_cosyvoice3_python
-        cosy3_model = os.path.normpath(os.path.join(PROJECT_ROOT, 'tts_poc', 'models', 'CosyVoice3-0.5B'))
-        client = MultiTtsWorkerClient.get_instance(engine_name='cosyvoice3', worker_path=os.path.join(SRC_DIR, 'tts_workers', 'cosyvoice3_worker.py'), venv_python=resolve_cosyvoice3_python(), model_dir=cosy3_model, engine_tag='cosyvoice3', data_root=data_root)
-        ref_text_for_synth = meta.ref_text or ''
-        client.set_ref_text(ref_text_for_synth)
-        cache_mgr = client.cache_manager
+    # 克隆引擎固定为 GPT-SoVITS V5（CosyVoice3 已整体移除）。音色的 ref_audio +
+    # ref_text 与引擎无关，升级后不需要重新录制参考音频。
+    from gpu_setup import check_dependency_gptsovits
+    gsv_ok, _gsv_dir = check_dependency_gptsovits()
+    if not gsv_ok:
+        raise RuntimeError(
+            'GPT-SoVITS V5 依赖未就绪（仓库 / 权重 / venv 缺失）：'
+            '请先按 docs/PORTABILITY.md 安装本地克隆引擎后再生成配音'
+        )
+    from multi_tts_voice import MultiTtsWorkerClient, resolve_gptsovits_python
+    # V5 变体（v5turbo=4步蒸馏速度版 / v5dev=32步标准版）：与 Worker 同源读取
+    # 环境变量 GPTSOVITS_VERSION；版本编入 engine_name/engine_tag，dev/turbo 缓存互不串。
+    gsv_version = os.environ.get('GPTSOVITS_VERSION', 'v5turbo').strip().lower()
+    if gsv_version not in ('v5dev', 'v5turbo'):
+        gsv_version = 'v5turbo'
+    # model_dir=仓库根目录（Worker 以其为 CWD 并作为 --model_dir）
+    gsv_repo = os.path.normpath(os.path.join(PROJECT_ROOT, 'tts_poc', 'GPT-SoVITS'))
+    client = MultiTtsWorkerClient.get_instance(engine_name=f'gptsovits_{gsv_version}', worker_path=os.path.join(SRC_DIR, 'tts_workers', 'gptsovits_worker.py'), venv_python=resolve_gptsovits_python(), model_dir=gsv_repo, engine_tag=f'gptsovits_{gsv_version}', data_root=data_root)
+    ref_text_for_synth = meta.ref_text or ''
+    client.set_ref_text(ref_text_for_synth)
+    client.set_language(getattr(meta, 'language', '') or '')
+    cache_mgr = client.cache_manager
 
     def _report(done, total, msg):
         if callable(progress_callback):
@@ -1188,17 +1179,17 @@ def _tts_edge_parallel(speech_dict, info_by_id, speech_speed=1.0, edge_voice=Non
     return results
 
 def _tts_local_parallel(speech_dict, info_by_id, voice: str, data_root: str=None, speech_speed: float=1.0) -> List[Dict]:
-    """本地 TTS 推理分支（旧版，已重构为 CosyVoice3 Worker 常驻模式）。
+    """本地 TTS 推理分支（旧版，已重构为 GPT-SoVITS V5 Worker 常驻模式）。
 
 Edge TTS 不再作为逐段回退，只保留为整个视频换默认声音的备用。
 """
-    raise RuntimeError('_tts_local_parallel 已重构，请使用 batch_generate_tts 直接调用 CosyVoice3 Worker')
+    raise RuntimeError('_tts_local_parallel 已重构，请使用 batch_generate_tts 直接调用 GPT-SoVITS V5 Worker')
 
 def generate_srt_subtitle(audio_info_list: List[Dict]) -> str:
     """生成 SRT 字幕文件。
 
 重构后委托给 SubtitleGenerator，基于 WAV 实际时长生成 SRT，
-默认不加载 faster-whisper。如果使用了 CosyVoice3 分段配音，
+默认不加载 faster-whisper。如果使用了 GPT-SoVITS V5 分段配音，
 则使用 _last_all_segments 中的段数据（含实际音频时长）。
 """
     global _last_all_segments
