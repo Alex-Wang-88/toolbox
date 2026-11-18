@@ -46,6 +46,7 @@ from videogen_client import (
 )
 import mimetypes
 import math
+from urllib.parse import urlsplit
 
 
 app = Flask(__name__)
@@ -54,6 +55,56 @@ CORS(app, resources={r"/*": {"origins": [
     "http://127.0.0.1:5000",
     "http://localhost:5000",
 ]}})
+
+# ---- 本地接口守卫 ----
+# 服务虽只监听 127.0.0.1，但恶意网页仍能用「简单请求」（无预检的表单/POST，
+# 浏览器自动带 Origin/Referer）跨站触发删除/取消等写接口，且存在 DNS rebinding。
+# 因此要求：
+# 1) Host 头必须是 127.0.0.1 / localhost（回环主机名）；
+# 2) 带 Origin 或 Referer 的请求，其源必须是 http://127.0.0.1:<port> 或
+#    http://localhost:<port>（端口取自 request.host）——浏览器直接访问本服务的
+#    请求天然满足（Origin 同源），不受影响；
+# 3) 不带这两个头的请求（curl / 本机工具）放行。
+_LOCAL_HOSTNAMES = ("127.0.0.1", "localhost")
+
+
+def _split_host_port(host_header: str):
+    """从 Host 头解析 (主机名, 端口)，不合法返回 ("", -1)。"""
+    host = (host_header or "").strip().lower()
+    if not host or host.startswith("["):  # 空值 / IPv6 字面量：本地服务不接受
+        return "", -1
+    name, sep, port_str = host.rpartition(":")
+    if not sep:
+        return host, 80  # 未带端口，按 http 默认端口
+    if not port_str.isdigit():
+        return "", -1
+    return name, int(port_str)
+
+
+def _is_local_origin(origin: str, port: int) -> bool:
+    """Origin/Referer 是否指向 http://127.0.0.1:<port> 或 http://localhost:<port>。"""
+    try:
+        parts = urlsplit(origin)
+    except ValueError:
+        return False
+    if (parts.scheme or "").lower() != "http":
+        return False
+    if (parts.hostname or "").lower() not in _LOCAL_HOSTNAMES:
+        return False
+    return (parts.port if parts.port is not None else 80) == port
+
+
+@app.before_request
+def _reject_cross_site_request():
+    name, port = _split_host_port(request.host)
+    if name not in _LOCAL_HOSTNAMES:
+        return jsonify({"error": "仅允许通过 http://127.0.0.1 或 localhost 访问"}), 403
+    # 浏览器发出的跨站/同站请求都会带 Origin（fetch/POST）或 Referer（导航），
+    # 取其一校验；都没有则视为本机工具直连，放行。
+    origin = request.headers.get("Origin") or request.headers.get("Referer") or ""
+    if origin and not _is_local_origin(origin, port):
+        return jsonify({"error": "已拒绝跨源请求"}), 403
+    return None
 
 # 路径中枢：所有运行时目录的单一事实来源（修复打包态路径 bug 与 OUTPUT 默认值不一致）
 from paths import (

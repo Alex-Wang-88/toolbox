@@ -148,8 +148,8 @@ class MultiTtsWorkerClient:
         self._stderr_file = None
         self._state = WorkerState.NOT_STARTED
         self._reader_thread = None
-        self._response_ready = threading.Event()
-        self._pending_response = {}
+        self._response_events = {}  # req_id -> 该请求专属的 threading.Event
+        self._pending_response = {}  # req_id -> 响应消息
         self._response_lock = threading.Lock()
         self._request_counter = 0
         self._auto_restarted = False
@@ -495,24 +495,34 @@ class MultiTtsWorkerClient:
         req = make_request(cmd, params=params, req_id=req_id)
         line = serialize_message(req)
 
+        # 每个请求注册专属 Event（写 stdin 前注册，保证响应到达时一定能被唤醒）。
+        # 不能共享单个 Event：并发等待者会被同一次 set 同时唤醒，
+        # 先醒来的人 pop 走响应后，其余人会拿到空 dict（合成持 _gpu_lock 长达
+        # 数十分钟期间，gpu_headroom 的 probe_loaded 会并发发 CMD_HEALTH）。
+        event = threading.Event()
         with self._response_lock:
             self._pending_response.pop(req_id, None)
-            self._response_ready.clear()
+            self._response_events[req_id] = event
 
         with self._write_lock:
             try:
                 self._process.stdin.write(line + "\n")
                 self._process.stdin.flush()
             except (OSError, BrokenPipeError, ValueError) as e:
+                with self._response_lock:
+                    self._response_events.pop(req_id, None)
                 if not self._auto_restarted:
                     if self._try_restart():
                         return self._send_command(cmd, params, timeout)
                 raise RuntimeError(f"{self.engine_name} Worker 通信失败: {e}")
 
-        if not self._response_ready.wait(timeout=timeout):
+        if not event.wait(timeout=timeout):
+            with self._response_lock:
+                self._response_events.pop(req_id, None)
             raise TimeoutError(f"{self.engine_name} Worker 响应超时 ({cmd}, {timeout}s)")
 
         with self._response_lock:
+            self._response_events.pop(req_id, None)
             resp = self._pending_response.pop(req_id, {})
 
         if not resp:
@@ -535,7 +545,10 @@ class MultiTtsWorkerClient:
                 req_id = msg.get("id", "")
                 with self._response_lock:
                     self._pending_response[req_id] = msg
-                    self._response_ready.set()
+                    # 只唤醒等待该 req_id 的请求，其余等待者不受影响
+                    event = self._response_events.get(req_id)
+                    if event is not None:
+                        event.set()
             elif msg_type == "event":
                 event = msg.get("event", "")
                 data = msg.get("data") or {}

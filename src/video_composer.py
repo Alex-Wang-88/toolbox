@@ -501,6 +501,23 @@ class VideoComposer:
                 f"{(result.stderr or '').strip()[-2000:]}"
             )
 
+    @staticmethod
+    def _escape_subtitles_path(path: str) -> str:
+        """把绝对路径转义成 ffmpeg subtitles filter 参数可用的形式。
+
+        filter 参数要经过两层解析（filtergraph 层、选项值层），需按第二层 ->
+        第一层的顺序叠加转义（调用方再以 '...' 包裹）：
+        - 反斜杠统一转正斜杠：Windows 路径里的 \\ 两层都会被当转义符；
+        - 冒号转义为 \\:：盘符冒号在选项值层会被当成键值分隔符；
+        - 单引号先转义为 \\'（选项值层），再在第一层以 '\\'' 拼接
+          （引号段内无法直接表示 '）。
+        """
+        escaped = path.replace("\\", "/")
+        escaped = escaped.replace(":", "\\:")
+        escaped = escaped.replace("'", "\\'")
+        escaped = escaped.replace("'", "'\\''")
+        return escaped
+
     def _burn_subtitles(self, video_path: str, srt_path: str,
                         output_path: str, use_nvenc: bool) -> None:
         """烧录字幕：libass CPU 渲染 + NVENC 编码。
@@ -511,40 +528,37 @@ class VideoComposer:
         if not ffmpeg:
             raise RuntimeError("FFmpeg 不可用")
 
-        # chdir 到 SRT 所在目录，只传文件名，避免路径转义问题
-        srt_dir = os.path.dirname(os.path.abspath(srt_path))
-        srt_name = os.path.basename(srt_path)
-        prev_cwd = os.getcwd()
-        os.chdir(srt_dir)
-        try:
-            if use_nvenc:
-                cmd = [
-                    ffmpeg, "-y", "-hwaccel", "cuda", "-i", video_path,
-                    "-vf", f"subtitles=filename='{srt_name}'",
-                    "-c:v", "h264_nvenc", "-pix_fmt", "yuv420p",
-                    "-preset", NVENC_PRESET, "-cq", str(NVENC_CQ),
-                    "-c:a", "copy", "-movflags", "+faststart",
-                    output_path,
-                ]
-            else:
-                cmd = [
-                    ffmpeg, "-y", "-i", video_path,
-                    "-vf", f"subtitles=filename='{srt_name}'",
-                    "-c:v", "libx264", "-preset", "fast",
-                    "-pix_fmt", "yuv420p",
-                    "-c:a", "copy", "-movflags", "+faststart",
-                    output_path,
-                ]
+        # 用转义后的绝对路径传给 subtitles filter，替代原先的全进程 os.chdir：
+        # chdir 是进程级操作，烧录期间会污染其它线程解析的相对路径
+        # （如 paths.OUTPUT_FOLDER="output"，并发请求会解析到错误目录）。
+        escaped_srt = self._escape_subtitles_path(os.path.abspath(srt_path))
+        subtitles_filter = f"subtitles=filename='{escaped_srt}'"
+        if use_nvenc:
+            cmd = [
+                ffmpeg, "-y", "-hwaccel", "cuda", "-i", video_path,
+                "-vf", subtitles_filter,
+                "-c:v", "h264_nvenc", "-pix_fmt", "yuv420p",
+                "-preset", NVENC_PRESET, "-cq", str(NVENC_CQ),
+                "-c:a", "copy", "-movflags", "+faststart",
+                output_path,
+            ]
+        else:
+            cmd = [
+                ffmpeg, "-y", "-i", video_path,
+                "-vf", subtitles_filter,
+                "-c:v", "libx264", "-preset", "fast",
+                "-pix_fmt", "yuv420p",
+                "-c:a", "copy", "-movflags", "+faststart",
+                output_path,
+            ]
 
-            print(f"[VideoComposer] 烧录字幕: {output_path}")
-            result = subprocess.run(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                text=True, encoding="utf-8", errors="replace",
-                **_silent_kwargs(),
+        print(f"[VideoComposer] 烧录字幕: {output_path}")
+        result = subprocess.run(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace",
+            **_silent_kwargs(),
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"字幕烧录失败: {(result.stderr or '').strip()[-2000:]}"
             )
-            if result.returncode != 0:
-                raise RuntimeError(
-                    f"字幕烧录失败: {(result.stderr or '').strip()[-2000:]}"
-                )
-        finally:
-            os.chdir(prev_cwd)
