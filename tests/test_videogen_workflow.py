@@ -18,6 +18,18 @@ BASE = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _pin_full_profile(monkeypatch):
+    """钳制与工作流形状断言默认钉在 full 档（与旧硬编码行为一致）。
+
+    clamp_params/build_workflow 都按 active_profile() 读 ``VIDEOGEN_PROFILE``
+    环境变量自适应（本机 .env 是 lowvram8g），不钉档位的话同一份测试会在
+    8GB 机与台式机上得出不同结论。lowvram8g 的行为由文件末尾的
+    ``*_lowvram8g`` 测试单独显式覆盖。
+    """
+    monkeypatch.setenv("VIDEOGEN_PROFILE", "full")
+
+
 # ---------- snap_frames（17k+5 网格）----------
 def test_snap_frames_keeps_grid_values():
     for n in (5, 22, 39, 73, 124, 175, 226):
@@ -216,3 +228,67 @@ def test_clamp_caps_reference_images(monkeypatch, tmp_path):
     params, err = clamp_params({**BASE, "mode": "reference", "ref_images": names})
     assert err == ""
     assert len(params["ref_images"]) == 9
+
+
+# ---------- lowvram8g 档位（ba44ae6 起的真机档位，显式钉档覆盖） ----------
+LOWVRAM_UNET = "minimax_h3_fl2va_pruned-w4a8_convrot_pruned.safetensors"
+LOWVRAM_CLIP = "qwen3vl_4b_int4_convrot.safetensors"
+LOWVRAM_PROJ = "mmh3-4b-ClipProj-v3.1-mlp.safetensors"
+LOWVRAM_VIDEO_VAE = "minimax_h3_video_vae_int8_convrot.safetensors"
+
+
+def test_clamp_defaults_lowvram8g(monkeypatch):
+    """8GB 档默认 73 帧/8 步；上限 124 帧也要落在网格上。"""
+    monkeypatch.setenv("VIDEOGEN_PROFILE", "lowvram8g")
+    params, err = clamp_params({"prompt": "测试"})
+    assert err == ""
+    assert params["length"] == 73
+    assert params["steps"] == 8
+    params, _ = clamp_params({**BASE, "length": 999})
+    assert params["length"] == 124  # 档位上限 124，snap_frames(124)=124
+    params, _ = clamp_params({**BASE, "steps": 999})
+    assert params["steps"] == 8     # 档位上限 8 步
+
+
+def test_build_lowvram8g_workflow_shape(monkeypatch):
+    """W4A8 权重替换 + 4B 编码器走 CLIPLoader→ClipProjApply 两节点链 + 摘除音频。"""
+    monkeypatch.setenv("VIDEOGEN_PROFILE", "lowvram8g")
+    wf = build_workflow(BASE)
+    assert wf["1"]["inputs"]["unet_name"] == LOWVRAM_UNET
+    assert wf["4"]["inputs"]["vae_name"] == LOWVRAM_VIDEO_VAE
+    # 4B 编码器：节点 3 换权重，下游 clip 引用改挂投影节点 17
+    assert wf["3"]["inputs"]["clip_name"] == LOWVRAM_CLIP
+    assert wf["17"]["class_type"] == "ClipProjApply"
+    assert wf["17"]["inputs"]["projection"] == LOWVRAM_PROJ
+    assert wf["17"]["inputs"]["clip"] == ["3", 0]
+    assert wf["6"]["inputs"]["clip"] == ["17", 0]
+    # 音频链路整体摘除：无音频 VAE/解码，CreateVideo 不带 audio 输入
+    assert "5" not in wf and "13" not in wf
+    assert "audio" not in wf["14"]["inputs"]
+    assert "audio_vae" not in wf["6"]["inputs"]
+    assert wf["14"]["class_type"] == "CreateVideo"
+    assert wf["15"]["inputs"]["format"] == "mp4"
+    # 节点集：full 的 1-15 去掉 5/13、补 17
+    assert set(wf) == {"1", "2", "3", "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "17"}
+
+
+def test_build_lowvram8g_lora_zero(monkeypatch):
+    monkeypatch.setenv("VIDEOGEN_PROFILE", "lowvram8g")
+    wf = build_workflow({**BASE, "lora_strength": 0.0})
+    assert "2" not in wf
+    assert wf["1"]["inputs"]["unet_name"] == LOWVRAM_UNET  # 换权重不受 LoRA 开关影响
+    assert wf["9"]["inputs"]["model"] == ["1", 0]
+    assert len(wf) == 13
+
+
+def test_build_lowvram8g_reference_mode_keeps_projection_chain(monkeypatch, tmp_path):
+    """参考图模式下 4B 投影链同样生效，autogrow dict 结构不变。"""
+    monkeypatch.setenv("VIDEOGEN_PROFILE", "lowvram8g")
+    monkeypatch.setattr("videogen_client.resolve_comfy_input_dir", lambda: str(tmp_path))
+    (tmp_path / "r1.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    params, err = clamp_params({**BASE, "mode": "reference", "ref_images": ["r1.png"]})
+    assert err == ""
+    wf = build_workflow(params)
+    assert wf["6"]["class_type"] == "MiniMaxH3ReferenceToVideo"
+    assert wf["6"]["inputs"]["ref_images"] == {"ref_image_1": ["20", 0]}
+    assert wf["6"]["inputs"]["clip"] == ["17", 0]
