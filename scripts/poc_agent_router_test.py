@@ -8,7 +8,7 @@
     3) 在信息不足时反问（clarify）、在能力范围外时拒绝（reject）
 
 测试矩阵：
-    模型: qwen35-08b-base / qwen35-08b-daxiaojie-v3（用户微调）/ qwen3.5:9b-q4_K_M
+    模型: qwen35-08b-daxiaojie-v3（用户微调，现役 Router）/ qwen3.5:9b-q4_K_M
     用例: 7 类 45 条（明确意图/参数抽取/附件依赖/歧义澄清/范围外/多意图/视觉）
     协议: Ollama /api/chat，think=false，temperature=0.1
 
@@ -34,7 +34,6 @@ OUT_DIR = os.path.join(PROJECT_ROOT, "output", "agent_router_poc")
 OLLAMA_URL = "http://localhost:11434/api/chat"
 
 DEFAULT_MODELS = [
-    "qwen35-08b-base:latest",
     "qwen35-08b-daxiaojie-v3:latest",
     "qwen3.5:9b-q4_K_M",
 ]

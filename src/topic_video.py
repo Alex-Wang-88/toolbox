@@ -34,9 +34,22 @@ import urllib.request
 # ---------------------------------------------------------------------------
 # 配置（环境变量可在 .env 覆盖）
 # ---------------------------------------------------------------------------
+# 模型名唯一事实来源是 chat_gpu：对话与「一句话成片」共用同一对 Router/Composer，
+# 避免前端显示一个模型、实际编排另一个模型。旧环境变量保留最高优先级以兼容既有部署。
+try:
+    from chat_gpu import COMPOSER_MODEL as _CHAT_COMPOSER_MODEL
+    from chat_gpu import ROUTER_MODEL as _CHAT_ROUTER_MODEL
+except Exception:  # 独立脚本直接跑本文件时给内置兜底
+    _CHAT_COMPOSER_MODEL = "qwen3.5:9b-q4_K_M"
+    _CHAT_ROUTER_MODEL = "qwen35-08b-daxiaojie-v3:latest"
+
 OLLAMA_URL = os.getenv("TOOLBOX_OLLAMA_URL", "http://127.0.0.1:11434")
-INTENT_MODEL = os.getenv("TOOLBOX_TOPIC_INTENT_MODEL", "qwen35-08b-base:latest")
-COMPOSE_MODEL = os.getenv("TOOLBOX_TOPIC_MODEL", "qwen3.5:9b-q4_K_M")
+INTENT_MODEL = (os.getenv("TOOLBOX_TOPIC_INTENT_MODEL")
+                or os.getenv("TOOLBOX_CHAT_ROUTER_MODEL")
+                or _CHAT_ROUTER_MODEL)
+COMPOSE_MODEL = (os.getenv("TOOLBOX_TOPIC_MODEL")
+                 or os.getenv("TOOLBOX_CHAT_COMPOSER_MODEL")
+                 or _CHAT_COMPOSER_MODEL)
 IMAGE_COUNT = max(3, min(6, int(os.getenv("TOOLBOX_TOPIC_IMAGE_COUNT", "5") or 5)))
 INTENT_TIMEOUT = float(os.getenv("TOOLBOX_TOPIC_INTENT_TIMEOUT", "90"))
 COMPOSE_TIMEOUT = float(os.getenv("TOOLBOX_TOPIC_COMPOSE_TIMEOUT", "300"))

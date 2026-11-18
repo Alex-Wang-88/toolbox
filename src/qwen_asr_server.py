@@ -35,7 +35,7 @@ DEFAULT_PORT = 5062
 DEFAULT_MODEL = "Qwen/Qwen3-ASR-1.7B"
 HF_REPO_DIRNAME = "models--Qwen--Qwen3-ASR-1.7B"
 
-# 项目语言代码（voice_registry.COSYVOICE_LANGUAGE_OPTIONS）→ 千问官方语言名。
+# 项目语言代码（voice_registry.CLONE_LANGUAGE_OPTIONS）→ 千问官方语言名。
 # ``auto`` 不在表内，表示不指定语言、让模型自己判断。
 LANGUAGE_MAP = {
     "zh": "Chinese",
@@ -177,6 +177,16 @@ def build_handler(engine: QwenAsrEngine):
             return self._send(404, {"ok": False, "error": "未知路径"})
 
         def do_POST(self):
+            if self.path.startswith("/shutdown"):
+                # 显式停机：给上层一个「立刻释放 3.5GB 显存」的手段，
+                # 不用干等 900s 空闲自杀。先回包，再退出，保证调用方拿到 200。
+                self._send(200, {"ok": True, "message": "正在退出释放显存"})
+                try:
+                    self.wfile.flush()
+                except Exception:
+                    pass
+                threading.Timer(0.2, lambda: os._exit(0)).start()
+                return
             if not self.path.startswith("/transcribe"):
                 return self._send(404, {"ok": False, "error": "未知路径"})
             try:

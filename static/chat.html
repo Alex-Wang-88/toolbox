@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 对话 - 音视频工具</title>
+    <link rel="stylesheet" href="/ui.css">
+    <script src="/theme.js"></script>
+    <script src="/app_common.js"></script>
+    <script src="/workspace.js" defer></script>
+    <style>
+        /* 本页只写布局；颜色、字号、按钮全部来自 ui.css 第 21 章 */
+        .chat-stream-inner { flex: 1; }
+        .msg-body ul { margin: 0 0 var(--sp-3); padding-left: 20px; }
+        .msg-body li { margin-bottom: 4px; }
+        .msg-body code { font-family: var(--font-mono); font-size: 12px; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+    </style>
+</head>
+<body class="app-body chat-body">
+<main class="chat-shell" id="chatShell">
+    <!-- Shared navigation is rendered by workspace.js. -->
+    <section class="chat-main">
+        <header class="chat-top">
+            <div>
+                <h1>AI 对话</h1>
+                <p class="chat-sub" id="chatSub">本地模型 · 正在检查…</p>
+            </div>
+            <button class="secondary chat-status-toggle" type="button" id="stateToggle" aria-expanded="false" aria-controls="chatAside">运行状态</button>
+        </header>
+
+        <div class="chat-stream" id="chatStream" role="log" aria-live="polite" aria-label="对话内容">
+            <div class="chat-stream-inner" id="chatStreamInner">
+                <div class="chat-empty" id="chatEmpty">
+                    <h2>今天想做什么？</h2>
+                    <p>用一句话说需求，我来调用对应的功能。也可以直接拖文件进来。</p>
+                    <div class="chip-row" id="suggestRow"></div>
+                </div>
+            </div>
+        </div>
+
+        <form class="chat-composer" id="composer" autocomplete="off">
+            <div class="drop-hint" id="dropHint">松手即可上传</div>
+            <div class="composer-inner">
+                <div class="attach-row" id="attachRow"></div>
+                <textarea id="chatInput" rows="1" placeholder="描述你想完成的事，或添加素材…" aria-label="输入消息"></textarea>
+                <div class="composer-actions">
+                    <button class="icon-btn" type="button" id="attachBtn" title="添加文件" aria-label="添加文件">
+                        <svg viewBox="0 0 24 24"><path d="M21.4 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                    </button>
+                    <span class="composer-hint" id="composerHint">本地模型 · 数据不出机器</span>
+                    <button class="primary btn-sm" type="submit" id="sendBtn">发送</button>
+                </div>
+            </div>
+            <input type="file" id="fileInput" multiple hidden
+                   accept="image/*,.pdf,.ppt,.pptx,.doc,.docx,audio/*,video/*">
+        </form>
+    </section>
+
+    <!-- ===================== 右：状态抽屉 ===================== -->
+    <aside class="chat-aside" id="chatAside" hidden aria-labelledby="stateTitle">
+        <div class="aside-head"><h2 class="aside-title" id="stateTitle" tabindex="-1">运行状态</h2><button class="icon-btn" type="button" id="closeStateBtn" aria-label="关闭运行状态">×</button></div>
+        <div class="status-row"><span class="k">本地模型</span><span class="v" id="stOllama">检查中</span></div>
+        <div class="status-row"><span class="k">路由模型</span><span class="v" id="stRouter">—</span></div>
+        <div class="status-row"><span class="k">显存</span><span class="v" id="stVram">—</span></div>
+        <div class="status-row"><span class="k">显存档位</span><span class="v" id="stTier">—</span></div>
+        <div class="status-row"><span class="k">配音引擎</span><span class="v" id="stTts">—</span></div>
+        <div class="status-row"><span class="k">语音识别</span><span class="v" id="stAsr">—</span></div>
+        <div class="status-row"><span class="k">队列</span><span class="v" id="stQueue">—</span></div>
+    </aside>
+</main>
+<script src="/chat.js" defer></script>
+</body>
+</html>

@@ -134,6 +134,41 @@ def _qwen_log_tail(limit=400):
         return ""
 
 
+def shutdown_qwen_server(timeout=6.0):
+    """让常驻 ASR 服务退出，释放 ~3.5GB 显存。
+
+    返回 True 表示已确认退出（或本来就没在跑）；False 表示请求发出但仍在运行。
+    供 gpu_headroom 在加载 9B 之前腾空间使用。
+    """
+    if not _qwen_health(timeout=1.0):
+        return True
+    try:
+        request = urllib.request.Request(
+            _qwen_url("/shutdown"), data=b"{}", method="POST",
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=3) as resp:
+            resp.read()
+    except Exception:
+        pass
+    deadline = time.time() + max(1.0, timeout)
+    while time.time() < deadline:
+        if _qwen_health(timeout=0.8) is None:
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def shutdown_server(timeout=6.0):
+    """shutdown_qwen_server 的公开别名，供 gpu_headroom 调用。"""
+    return shutdown_qwen_server(timeout=timeout)
+
+
+def server_alive() -> bool:
+    """常驻 ASR 服务是否在线。对外公开，外部不要直接摸私有的 _qwen_health。"""
+    health = _qwen_health(timeout=1.0)
+    return bool(health and health.get("ready"))
+
+
 def ensure_qwen_server(deadline=QWEN_STARTUP_TIMEOUT):
     """确保常驻服务在跑；首次请求会等模型加载完。"""
     health = _qwen_health()

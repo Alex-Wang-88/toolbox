@@ -126,14 +126,14 @@ task_queue = TaskQueue(tasks)
 
 
 def enqueue_task(task_id, target, args=(), kwargs=None, *, kind, title, page,
-                 mode=None, cleanup=None):
+                 mode=None, cleanup=None, priority=0):
     # Resource switching happens at execution time, never on page navigation.
     prepare = (lambda: mode_manager.ensure(mode, source="queue")) if mode else None
     task_queue.submit(task_id, target, args, kwargs, kind=kind, title=title,
-                      page=page, prepare=prepare, cleanup=cleanup)
+                      page=page, prepare=prepare, cleanup=cleanup, priority=priority)
 
 
-def queued_request(kind, title, page, *, mode=None, sync_only=False):
+def queued_request(kind, title, page, *, mode=None, sync_only=False, priority=0):
     """Queue legacy JSON responses, retaining synchronous API compatibility.
 
     Spool uploads to disk before returning 202: Flask closes request uploads
@@ -185,7 +185,7 @@ def queued_request(kind, title, page, *, mode=None, sync_only=False):
                 finished.set()
 
             enqueue_task(task_id, execute, kind=kind, title=title, page=page,
-                         mode=mode, cleanup=release)
+                         mode=mode, cleanup=release, priority=priority)
             if is_async:
                 return jsonify({"task_id": task_id}), 202
             finished.wait()
@@ -723,8 +723,25 @@ register_topic_video(
     static_dir=STATIC_DIR,
 )
 
+# AI 对话：chat-first 首页 + 工具编排（与 topic_video 同一模式：依赖注入避免循环导入）
+from chat_api import register_chat
+register_chat(
+    app,
+    tasks=tasks, enqueue_task=enqueue_task, task_queue=task_queue,
+    update_progress=update_task_progress, assert_not_cancelled=assert_not_cancelled,
+    static_dir=STATIC_DIR, upload_folder=UPLOAD_FOLDER, static_files={},
+)
+
 
 @app.route("/")
+def chat_index():
+    """根路径是 AI 对话（chat-first）。素材转视频向导保留在 /materials 等路径。"""
+    response = send_from_directory(STATIC_DIR, "chat.html")
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
+
 @app.route("/materials")
 @app.route("/manuscript")
 @app.route("/generate")
@@ -766,6 +783,14 @@ def voice_clip_editor_script():
 @app.route("/voice_clone_form.js")
 def voice_clone_form_script():
     return send_from_directory(STATIC_DIR, "voice_clone_form.js")
+
+
+@app.route("/favicon.ico")
+def favicon():
+    """站点图标：浏览器自动请求，缺省返回 404 会污染控制台。"""
+    response = send_from_directory(STATIC_DIR, "favicon.ico")
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return response
 
 
 @app.route("/ui.css")
