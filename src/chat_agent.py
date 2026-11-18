@@ -211,6 +211,24 @@ _FALLBACK_RULES = [
 ]
 
 
+def _theme_supported_by_text(theme: str, text: str) -> bool:
+    """成片主题必须能在用户原话里找到字面依据（相邻双字出现其一）。
+
+    为什么用双字包含而不是语义判断：主进程没有轻量嵌入模型可用，而 0.8B Router
+    在裸意图下会编造参数——规范禁止也没拦住（实测「帮我做个视频」被填了
+    「个人成长」直接建任务），服务端只能做确定性校验。概括式改写（「唐朝」→
+    「大唐盛世」）会被判为不符而追问一轮，这比白烧一次搜素材+9B 编排的
+    真机管线便宜得多。
+    """
+    t = re.sub(r"\s", "", str(theme or ""))
+    src = re.sub(r"\s", "", str(text or ""))
+    if not t:
+        return False
+    if len(t) < 2:
+        return t in src
+    return any(t[i:i + 2] in src for i in range(len(t) - 1))
+
+
 def route(text: str, attachments: list) -> dict:
     """0.8B @ CPU 路由。超时/失败降级到规则匹配，绝不阻塞。"""
     # 纯聊天/能力介绍不进 Router，也不依赖 Router 健康（离线时照样能答「你能做什么」）
@@ -249,6 +267,14 @@ def route(text: str, attachments: list) -> dict:
     parsed = _parse_route(result.get("content") or "")
     if not parsed:
         return _rule_route(text, ["路由输出无法解析，已用规则匹配"])
+    # 成片主题防编造闸门（见 _theme_supported_by_text）：不符 → 转为追问
+    if parsed["tool"] == "plan_video":
+        theme = str(parsed["params"].get("theme") or "").strip()
+        if not _theme_supported_by_text(theme, text):
+            return {"tool": "clarify",
+                    "params": {"question": "想做什么主题的片子？比如「介绍故宫」。"},
+                    "reply": "", "followup": [],
+                    "warnings": ["主题与原话不符，已转为追问"]}
     return parsed
 
 
@@ -341,7 +367,17 @@ def _collect_files(params: dict, attachments: list) -> list:
         elif value:
             files.append(value)
     files.extend([a.get("file") for a in attachments if a.get("file")])
-    return [f for f in files if f]
+    # 防幻觉：只保留磁盘上真实存在的文件。0.8B 在用户没给文件时会编造文件名
+    # （实测「转换一下音频格式」被填了幻觉路径直接建任务，任务注定失败）；
+    # 聊天上传的附件是 abspath 且真实存在（见 chat_api.chat_upload），不会被误滤。
+    real = []
+    for item in files:
+        try:
+            if item and os.path.isfile(item):
+                real.append(item)
+        except OSError:
+            continue
+    return real
 
 
 def _queue_summary() -> str:

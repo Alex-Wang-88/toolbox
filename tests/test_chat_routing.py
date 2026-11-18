@@ -97,5 +97,61 @@ class ExecuteChatToolTests(unittest.TestCase):
         self.assertNotIn("task_id", outcome)
 
 
+class FabricationGateTests(unittest.TestCase):
+    """防编造闸门：0.8B 在裸意图下会捏造参数直接建任务（2026-11-19 实测）。"""
+
+    def test_theme_supported_by_text(self):
+        f = chat_agent._theme_supported_by_text
+        # 字面抽取 / 短主题 / 带标点空格的原话
+        self.assertTrue(f("张仲景", "用一句话介绍张仲景"))
+        self.assertTrue(f("火锅", "做个视频介绍火锅"))
+        self.assertTrue(f("个人成长", "我想做一个关于个人成长的视频"))
+        # 编造：原话里找不到任何相邻双字
+        self.assertFalse(f("个人成长", "帮我做个视频"))
+        self.assertFalse(f("大唐盛世", "做个关于唐朝的视频"))  # 概括式改写也拦
+        # 空主题不支持
+        self.assertFalse(f("", "帮我做个视频"))
+
+    def test_fabricated_theme_becomes_clarify_not_task(self):
+        """「帮我做个视频」+ 编造主题 → 必须追问，绝不能带主题建任务。"""
+        fake_route = {"content": '{"tool": "plan_video", "params": {"theme": "个人成长"}}'}
+        with mock.patch.object(chat_gpu, "health", return_value={"router_ready": True}), \
+             mock.patch.object(chat_gpu, "chat_stream", return_value=fake_route):
+            routed = chat_agent.route("帮我做个视频", [])
+        self.assertEqual(routed["tool"], "clarify")
+        self.assertIn("主题", routed["params"]["question"])
+        self.assertTrue(routed["warnings"])
+
+    def test_legit_theme_passes_gate(self):
+        fake_route = {"content": '{"tool": "plan_video", "params": {"theme": "张仲景"}}'}
+        with mock.patch.object(chat_gpu, "health", return_value={"router_ready": True}), \
+             mock.patch.object(chat_gpu, "chat_stream", return_value=fake_route):
+            routed = chat_agent.route("用一句话介绍张仲景", [])
+        self.assertEqual(routed["tool"], "plan_video")
+        self.assertEqual(routed["params"].get("theme"), "张仲景")
+
+    def test_collect_files_drops_nonexistent_paths(self):
+        import os
+        import tempfile
+        real = os.path.join(tempfile.gettempdir(), "chat_gate_real.wav")
+        with open(real, "wb") as handle:
+            handle.write(b"x")
+        try:
+            kept = chat_agent._collect_files(
+                {"files": ["幽灵音频.mp3", real]}, [])
+            self.assertEqual(kept, [real])
+        finally:
+            os.remove(real)
+
+    def test_audio_convert_with_fabricated_file_prompts_not_submits(self):
+        """幻觉文件名过滤后走「还需要你提供文件」分支，不产生任务。"""
+        session = {"id": "conv_test"}
+        outcome = chat_agent.execute(
+            "audio_convert", {"files": ["幽灵.mp3"], "format": "mp3"}, session, [])
+        self.assertEqual(outcome["kind"], "reply")
+        self.assertIn("文件", outcome["text"])
+        self.assertNotIn("task_id", outcome)
+
+
 if __name__ == "__main__":
     unittest.main()
