@@ -531,7 +531,7 @@
             .image-row { grid-template-columns: 40px 44px 168px minmax(0, 1fr) 60px; }
         }
 
-        @media (max-width: 920px) {
+        @media (max-width: 1160px) {
             .workspace { grid-template-columns: 1fr; }
             .side { position: static; }
         }
@@ -557,12 +557,8 @@
         }
     </style>
 </head>
-<body>
+<body class="app-body">
     <main class="app">
-        <nav class="mainnav" aria-label="主导航">
-            <a class="nav-brand" href="/">音视频工具</a>
-            <div class="nav-links"><!-- 由 workspace.js 按 NAV 配置统一渲染 --></div>
-        </nav>
         <header class="top">
             <h1>素材转讲解视频<small>导入素材，确认逐页文稿，再生成 1080p 配音视频</small></h1>
             <div class="state" id="statusChip">待上传</div>
@@ -793,7 +789,7 @@
                                 <div class="gpu-grid" id="gpuGrid"><div class="row"><span>检测中...</span></div></div>
                                 <div class="gpu-voice"><span class="gpu-voice-title">本地克隆语音</span><div id="gpuVoiceBody"><div class="gpu-voice-status off">检测中…</div></div></div>
                             </details>
-                            <div class="gpu-voice-hint hidden" id="gpuVoiceHint">选择克隆音色后，将在本机完成配音推理（GPT-SoVITS V5 / CosyVoice3，可在 GPU 面板切换引擎）。</div>
+                            <div class="gpu-voice-hint hidden" id="gpuVoiceHint">选择克隆音色后，将在本机用 GPT-SoVITS V5 完成配音推理。</div>
                         </div>
                     </details>
 
@@ -2565,10 +2561,10 @@
 
         function renderVoices(voices) {
             const edgeVoices = voices.filter((v) =>
-                v.group === 'edge' || (v.type === 'cloud_parallel' && v.group !== 'cosyvoice3')
+                v.group === 'edge' || v.type === 'cloud_parallel'
             );
             const cloneVoices = voices.filter((v) =>
-                v.group === 'cosyvoice3' || v.type === 'cosyvoice3'
+                v.group === 'gptsovits' || v.type === 'gptsovits'
             );
             const edgeFemale = edgeVoices.filter((v) => v.gender === 'female');
             const edgeMale = edgeVoices.filter((v) => v.gender === 'male');
@@ -2580,13 +2576,13 @@
             function renderItem(v) {
                 const selected = v.id === selectedVoiceId ? ' selected' : '';
                 const unavailable = v.available === false ? ' unavailable' : '';
-                const cloneEngineName = activeCloneEngine === 'gptsovits' ? 'GPT-SoVITS V5' : 'CosyVoice3';
-                const typeLabel = v.type === 'cosyvoice3' ? `${cloneEngineName} 零样本` : 'Edge TTS 云端';
-                const languageLabel = v.type === 'cosyvoice3'
+                const cloneEngineName = 'GPT-SoVITS V5';
+                const typeLabel = v.type === 'gptsovits' ? `${cloneEngineName} 零样本` : 'Edge TTS 云端';
+                const languageLabel = v.type === 'gptsovits'
                     ? (v.language_label || '语言未标记')
                     : '';
                 const availabilityLabel = v.availability_reason ? ` · ${v.availability_reason}` : '';
-                const voiceTypeLabel = v.type === 'cosyvoice3'
+                const voiceTypeLabel = v.type === 'gptsovits'
                     ? `${typeLabel} · ${languageLabel}`
                     : typeLabel;
                 const actionParts = [];
@@ -2635,7 +2631,7 @@
                 <details class="voice-group clone-group"${voiceGroupExpanded.clone ? ' open' : ''}>
                     <summary class="voice-group-summary">
                         <span class="voice-group-arrow">▶</span>
-                        <span class="voice-group-title">${escapeHtml(activeCloneEngine === 'gptsovits' ? 'GPT-SoVITS V5 本地克隆' : 'CosyVoice3 本地克隆')}</span>
+                        <span class="voice-group-title">GPT-SoVITS V5 本地克隆</span>
                         <span class="voice-group-count">${cloneVoices.length}</span>
                     </summary>
                     <div class="voice-group-body">
@@ -2783,8 +2779,8 @@
                 ]);
                 const cfg = cfgResp.ok ? (await safeReadJson(cfgResp)) : {};
                 const voicesData = voicesResp.ok ? (await safeReadJson(voicesResp)) : { voices: [] };
-                const hasCosyvoice3 = (voicesData.voices || []).some((v) => v.type === 'cosyvoice3');
-                const cosy3Ready = (voicesData.voices || []).some((v) => v.type === 'cosyvoice3' && v.available !== false);
+                const hasCloneVoice = (voicesData.voices || []).some((v) => v.type === 'gptsovits');
+                const cloneVoiceReady = (voicesData.voices || []).some((v) => v.type === 'gptsovits' && v.available !== false);
                 // clone_gpu_* 由后端独立探测（NVIDIA CUDA / AMD ROCm 双后端）；
                 // 老版本后端没有这些字段时回退到 gpu_accel，保持兼容。
                 const cloneAvail = (cfg.clone_gpu_available !== undefined)
@@ -2798,8 +2794,8 @@
                     gpu_name: cfg.clone_gpu_name || cfg.cuda_device || null,
                     gpu_backend: cfg.clone_gpu_backend || null,
                     gpu_accel_enabled: cloneAvail,
-                    has_dependency: activeEngInfo ? !!activeEngInfo.ready : cosy3Ready,
-                    has_cosyvoice3_voice: hasCosyvoice3,
+                    has_dependency: activeEngInfo ? !!activeEngInfo.ready : cloneVoiceReady,
+                    has_clone_voice: hasCloneVoice,
                     clone_engine: activeEng,
                     engines: voicesData.engines || null,
                 };
@@ -2830,10 +2826,9 @@
             let html = `<div class="gpu-voice-info">${gpuName}</div>`;
 
             if (s.gpu_accel_enabled && s.has_dependency) {
-                const readyText = activeCloneEngine === 'gptsovits' ? 'GPT-SoVITS V5 本地克隆已就绪' : 'CosyVoice3 本地克隆已就绪';
-                html += `<div class="gpu-voice-status on">${readyText}</div>`;
+                html += `<div class="gpu-voice-status on">GPT-SoVITS V5 本地克隆已就绪</div>`;
                 showHint();
-            } else if (s.has_cosyvoice3_voice) {
+            } else if (s.has_clone_voice) {
                 const engineInfo = (s.engines || {})[s.clone_engine] || {};
                 html += `<div class="gpu-voice-status warn">${escapeHtml(engineInfo.reason || '克隆引擎依赖未就绪，请检查权重 / venv')}</div>`;
                 hideHint();
@@ -2841,42 +2836,7 @@
                 html += `<div class="gpu-voice-status off">当前使用 Edge TTS；注册克隆音色后可启用本地克隆。</div>`;
                 hideHint();
             }
-            if (s.engines) {
-                const engineNameOf = (eng) => (eng === 'gptsovits' ? 'GPT-SoVITS V5' : 'CosyVoice3');
-                html += `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px" role="group" aria-label="克隆引擎切换">`
-                    + ['gptsovits', 'cosyvoice3'].map((eng) => {
-                        const info = s.engines[eng] || {};
-                        const active = eng === s.clone_engine;
-                        const disabled = !info.ready && !active;
-                        const title = info.reason || (active ? '当前克隆引擎' : `切换到 ${engineNameOf(eng)}`);
-                        return `<button type="button" class="secondary" data-clone-engine="${eng}"${active ? ' data-active="1"' : ''}${disabled ? ' disabled' : ''} title="${escapeAttribute(title)}">${engineNameOf(eng)}${active ? ' ✓' : ''}</button>`;
-                    }).join('')
-                    + `</div>`;
-            }
             body.innerHTML = html;
-        }
-
-        document.getElementById('gpuVoiceBody').addEventListener('click', (event) => {
-            const btn = event.target.closest('button[data-clone-engine]');
-            if (btn && !btn.disabled) setCloneEngine(btn.dataset.cloneEngine);
-        });
-
-        async function setCloneEngine(engine) {
-            try {
-                const resp = await apiFetch('/tts/clone-engine', {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ engine }),
-                });
-                const result = await safeReadJson(resp);
-                if (!resp.ok || result.success === false) throw new Error(result.error || '切换克隆引擎失败');
-                activeCloneEngine = (result.data && result.data.clone_engine) || engine;
-                showNotice(`克隆引擎已切换：${activeCloneEngine === 'gptsovits' ? 'GPT-SoVITS V5' : 'CosyVoice3'}`);
-                loadGpuVoiceStatus();
-                loadVoices();
-            } catch (error) {
-                showNotice(`切换克隆引擎失败：${formatFetchError(error)}`, 'error');
-            }
         }
 
         /* ===== 工具函数 ===== */

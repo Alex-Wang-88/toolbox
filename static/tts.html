@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TTS 音频生成 - 音视频工具</title>
+    <title>语音合成 - 音视频工具</title>
     <link rel="stylesheet" href="/ui.css">
     <script src="/theme.js"></script>
     <script src="/app_common.js"></script>
@@ -70,39 +70,18 @@
         }
     </style>
 </head>
-<body>
+<body class="app-body">
     <main class="app">
-        <nav class="mainnav" aria-label="主导航">
-            <a class="nav-brand" href="/">音视频工具</a>
-            <div class="nav-links"><!-- 由 workspace.js 按 NAV 配置统一渲染 --></div>
-        </nav>
         <header class="top">
             <h1>
-                TTS 音频生成
-                <small>选择音色 · 输入文字 · 一键生成音频</small>
+                语音合成
+                <small>输入文字，选择音色，生成配音音频</small>
             </h1>
         </header>
 
-        <!-- 音色选择 -->
-        <section class="panel">
-            <div class="panel-head">
-                <div class="panel-title">选择音色</div>
-                <div class="count" id="voiceCount">加载中...</div>
-            </div>
-            <div class="panel-body">
-                <div class="voice-list" id="voiceList">
-                    <div class="hint">正在加载音色列表...</div>
-                </div>
-                <div class="voice-error" id="voiceError"></div>
-                <div class="hint" id="voiceHint">
-                    选择云端音色或已创建的本地音色，就绪后可用。
-                </div>
-                <div id="voiceCreateMount"></div><!-- 克隆音色表单由 voice_clone_form.js 渲染（与素材转视频页共用） -->
-            </div>
-        </section>
-
+        <div class="tts-workspace">
         <!-- 文本输入 + 生成 -->
-        <section class="panel">
+        <section class="panel tts-editor">
             <div class="panel-head">
                 <div class="panel-title">输入文字生成音频</div>
                 <div class="count" id="selectedVoiceLabel">默认云端</div>
@@ -171,6 +150,26 @@
                 </div>
             </div>
         </section>
+
+        <!-- 音色选择 -->
+        <section class="panel tts-voices">
+            <div class="panel-head">
+                <div class="panel-title">选择音色</div>
+                <div class="count" id="voiceCount">加载中...</div>
+            </div>
+            <div class="panel-body">
+                <div class="voice-list" id="voiceList">
+                    <div class="hint">正在加载音色列表...</div>
+                </div>
+                <div class="voice-error" id="voiceError"></div>
+                <div class="hint" id="voiceHint">
+                    选择云端音色或已创建的本地音色，就绪后可用。
+                </div>
+                <div id="voiceCreateMount"></div><!-- 克隆音色表单由 voice_clone_form.js 渲染（与素材转视频页共用） -->
+            </div>
+        </section>
+
+        </div>
 
         <!-- 历史记录 -->
         <section data-advanced="history" data-advanced-title="配音记录" class="panel">
@@ -294,10 +293,10 @@
                     return;
                 }
                 const edgeVoices = voices.filter((v) =>
-                    v.group === 'edge' || (v.type === 'cloud_parallel' && v.group !== 'cosyvoice3')
+                    v.group === 'edge' || v.type === 'cloud_parallel'
                 );
                 const cloneVoices = voices.filter((v) =>
-                    v.group === 'cosyvoice3' || v.type === 'cosyvoice3'
+                    v.group === 'gptsovits' || v.type === 'gptsovits'
                 );
                 const edgeFemale = edgeVoices.filter((v) => v.gender === 'female');
                 const edgeMale = edgeVoices.filter((v) => v.gender === 'male');
@@ -309,14 +308,14 @@
                 function renderItem(v) {
                     const selected = v.id === state.selectedVoiceId ? ' selected' : '';
                     const unavailable = v.available === false ? ' unavailable' : '';
-                    const cloneEngineName = state.cloneEngine === 'gptsovits' ? 'GPT-SoVITS V5' : 'CosyVoice3';
-                    const typeLabel = v.type === 'cosyvoice3' ? `${cloneEngineName} 零样本` : 'Edge TTS 云端';
-                   const languageLabel = v.type === 'cosyvoice3'
+                    const cloneEngineName = 'GPT-SoVITS V5';
+                    const typeLabel = v.type === 'gptsovits' ? `${cloneEngineName} 零样本` : 'Edge TTS 云端';
+                   const languageLabel = v.type === 'gptsovits'
                        ? (v.language_label || '语言未标记')
                        : '';
                     const statusLabel = v.available === false
                         ? (v.availability_reason || '当前不可用')
-                        : (v.type === 'cosyvoice3' ? `${typeLabel} · ${languageLabel}` : typeLabel);
+                        : (v.type === 'gptsovits' ? `${typeLabel} · ${languageLabel}` : typeLabel);
                     const actionParts = [];
                     if (v.deletable) {
                         actionParts.push(`<button type="button" data-action="rename" title="重命名">重命名</button>`);
@@ -364,7 +363,7 @@
                     <details class="voice-group clone-group"${state.voiceGroupExpanded.clone ? ' open' : ''}>
                         <summary class="voice-group-summary">
                             <span class="voice-group-arrow">▶</span>
-                            <span class="voice-group-title">${escapeHtml(state.cloneEngine === 'gptsovits' ? 'GPT-SoVITS V5 本地克隆' : 'CosyVoice3 本地克隆')}</span>
+                            <span class="voice-group-title">GPT-SoVITS V5 本地克隆</span>
                             <span class="voice-group-count">${cloneVoices.length}</span>
                         </summary>
                         <div class="voice-group-body">

@@ -3,7 +3,7 @@
    ------------------------------------------------------------
    全站唯一实现：
      · 在 <head> 同步加载时立即确定主题，避免首屏闪白
-     · DOM 就绪后在主导航右侧注入统一的设置入口
+     · DOM 就绪后在共享侧栏底部注入统一的设置入口
      · 主题键：toolbox-color-theme / toolbox-accent-color（沿用旧值）
    ============================================================ */
 (function () {
@@ -176,7 +176,7 @@
 
     /* ---------- 构建设置面板 ---------- */
     function buildSettings() {
-        var nav = document.querySelector('.mainnav');
+        var nav = document.querySelector('.shell-settings');
         if (!nav) return;
 
         // 清理旧版开关，避免两套主题入口并存
@@ -185,7 +185,7 @@
         });
 
         var wrap = document.createElement('div');
-        wrap.className = 'settings-wrap nav-tools';
+        wrap.className = 'settings-wrap';
 
         var toggle = document.createElement('button');
         toggle.type = 'button';
@@ -200,7 +200,7 @@
             'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
             '<path d="M4 7h6M14 7h6M4 17h2M10 17h10"/>' +
             '<circle cx="12" cy="7" r="2.1"/><circle cx="8" cy="17" r="2.1"/>' +
-            '</svg><span class="sr-only">界面设置</span>';
+            '</svg><span>界面设置</span>';
 
         var panel = document.createElement('div');
         panel.className = 'settings-popover';

@@ -2,7 +2,7 @@
 (function () {
     'use strict';
     const $ = (id) => document.getElementById(id);
-    const labels = { material_upload: '导入素材', voice_analyze: '分析参考音频', video: '讲解视频', manuscript: '文稿', tts: '语音合成', tts_batch: '批量配音', singing_vc: 'AI 唱歌', ncm_conversion: '音频转换', audio_conversion: '音频转换', voice_create: '创建音色', voice_transcribe: '识别逐字稿', imagegen: 'AI 生图', videogen: 'AI 视频生成' };
+    const labels = { material_upload: '导入素材', voice_analyze: '分析参考音频', video: '讲解视频', manuscript: '文稿', tts: '语音合成', tts_batch: '批量配音', singing_vc: 'AI 唱歌', ncm_conversion: '音频转换', audio_conversion: '音频转换', voice_create: '创建音色', voice_transcribe: '识别逐字稿', imagegen: 'AI 生图', videogen: 'AI 视频生成', topic_plan: '一句话成片', cutout: '抠图', chain: '视频续写' };
     const states = { pending: '等待执行', processing: '正在执行', completed: '已完成', done: '已完成', failed: '失败', error: '失败', cancelled: '已取消' };
     const terminal = ['completed', 'done', 'failed', 'error', 'cancelled'];
     function node(tag, cls, text) {
@@ -12,96 +12,137 @@
     function link(text, href, cls) {
         const el = node('a', cls, text); el.href = href; return el;
     }
-    // 全站导航单一来源：普通项为一级入口，带 children 的项渲染为下拉分组（二级）。
-    // 页面 HTML 里只保留空的 .nav-links 容器，由这里统一填充。
+    // One navigation model for the chat and every tool, including route aliases.
     const NAV = [
-        { label: '素材转视频', href: '/', paths: ['/', '/materials', '/manuscript', '/generate'] },
-        { label: '视频创作', children: [
-            { label: '一句话成片', href: '/topic-video' },
-            { label: 'AI 视频生成', href: '/videogen' },
-            { label: 'AI 生图', href: '/imagegen' },
+        { label: 'AI 对话', href: '/', icon: 'chat', paths: ['/', '/chat'] },
+        { label: '视频与图像', children: [
+            { label: '素材转视频', href: '/materials', icon: 'materials', paths: ['/materials', '/manuscript', '/generate'] },
+            { label: '一句话成片', href: '/topic-video', icon: 'topic' },
+            { label: 'AI 视频生成', href: '/videogen', icon: 'video' },
+            { label: 'AI 生图', href: '/imagegen', icon: 'image' },
         ] },
-        { label: '音频创作', children: [
-            { label: 'TTS 语音合成', href: '/tts' },
-            { label: 'AI 唱歌', href: '/singing' },
-            { label: '音频转换', href: '/audio-converter' },
+        { label: '音频工具', children: [
+            { label: '语音合成', href: '/tts', icon: 'mic' },
+            { label: 'AI 唱歌', href: '/singing', icon: 'music' },
+            { label: '音频转换', href: '/audio-converter', icon: 'convert', paths: ['/audio-converter', '/ncm-converter'] },
         ] },
-        { label: '任务队列', href: '/queue' },
     ];
-    function navActive(item) {
-        return (item.paths || [item.href]).includes(location.pathname);
+    const ICONS = {
+        chat: '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7A8.5 8.5 0 1 1 21 11.5z"/>',
+        materials: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16M3 9h5M3 15h5M16 9h5M16 15h5"/>',
+        topic: '<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/>',
+        video: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',
+        image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+        mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/>',
+        music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+        convert: '<path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/>',
+        queue: '<path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/>',
+        plus: '<path d="M12 5v14M5 12h14"/>',
+        menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+        close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    };
+    function icon(name) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+        svg.innerHTML = ICONS[name]; return svg;
     }
-    function renderNav(container) {
-        if (!container) return;
-        const groups = [];
-        const setOpen = (group, open) => {
-            group.classList.toggle('open', open);
-            group.querySelector('.nav-group-toggle').setAttribute('aria-expanded', String(open));
-        };
+    function navActive(item) {
+        return (item.paths || [item.href]).includes(location.pathname.replace(/\/$/, '') || '/');
+    }
+    function navLink(item) {
+        const anchor = link('', item.href, 'shell-link');
+        anchor.append(icon(item.icon), node('span', '', item.label));
+        if (navActive(item)) anchor.setAttribute('aria-current', 'page');
+        return anchor;
+    }
+    function buildShell(main) {
+        const chat = main.classList.contains('chat-shell');
+        if (!main.id) main.id = 'mainContent';
+        main.tabIndex = -1;
+        const skip = link('跳到主要内容', '#' + main.id, 'skip-link');
+        const sidebar = node('aside', 'app-sidebar'); sidebar.id = 'appSidebar';
+        sidebar.setAttribute('aria-label', '工作区导航');
+        const brandRow = node('div', 'shell-brand-row');
+        const brand = link('', '/', 'shell-brand');
+        const mark = node('span', 'shell-brand-mark'); mark.append(icon('materials'));
+        const brandCopy = node('span'); brandCopy.append(node('strong', '', 'TOOLBOX'), node('small', '', '本地创作工作台'));
+        brand.append(mark, brandCopy);
+        const close = node('button', 'icon-btn shell-close'); close.type = 'button';
+        close.setAttribute('aria-label', '关闭功能导航'); close.append(icon('close'));
+        brandRow.append(brand, close);
+        const create = chat ? node('button', 'shell-create') : link('', '/?new=1', 'shell-create');
+        if (chat) { create.type = 'button'; create.id = 'newChatBtn'; }
+        create.append(icon('plus'), node('span', '', '新会话'));
+        const navigation = node('nav', 'shell-navigation'); navigation.setAttribute('aria-label', '功能导航');
         NAV.forEach((item) => {
-            if (!item.children) {
-                const active = navActive(item);
-                const anchor = link(item.label, item.href, 'nav-link' + (active ? ' active' : ''));
-                if (active) anchor.setAttribute('aria-current', 'page');
-                container.append(anchor);
-                return;
+            if (!item.children) { navigation.append(navLink(item)); return; }
+            const group = node('section', 'shell-nav-group');
+            group.append(node('h2', '', item.label));
+            item.children.forEach(child => group.append(navLink(child))); navigation.append(group);
+        });
+        const footer = node('div', 'shell-footer');
+        const queue = navLink({ label: '任务队列', href: '/queue', icon: 'queue' });
+        const strip = link('', '/queue', 'queue-strip'); strip.setAttribute('aria-label', '查看全站任务队列');
+        strip.append(node('span', 'queue-indicator'), node('span', 'queue-strip-copy', '正在连接…'));
+        const settings = node('div', 'shell-settings');
+        footer.append(queue, strip, settings); sidebar.append(brandRow, create, navigation, footer);
+        const mobile = node('header', 'shell-mobilebar');
+        const toggle = node('button', 'icon-btn'); toggle.id = 'navigationToggle'; toggle.type = 'button';
+        toggle.setAttribute('aria-label', '打开功能导航'); toggle.setAttribute('aria-expanded', 'false'); toggle.setAttribute('aria-controls', sidebar.id);
+        toggle.append(icon('menu'));
+        const current = NAV.flatMap(item => item.children || [item]).find(navActive);
+        mobile.append(toggle, node('span', '', current?.label || '任务队列'), link('TOOLBOX', '/', 'shell-mobile-brand'));
+        const scrim = node('button', 'shell-scrim'); scrim.type = 'button'; scrim.tabIndex = -1;
+        scrim.hidden = true; scrim.setAttribute('aria-label', '关闭功能导航');
+        document.body.prepend(skip, mobile, scrim, sidebar);
+        const narrow = matchMedia('(max-width: 760px)');
+        function setOpen(open, restoreFocus = false) {
+            open = narrow.matches && open;
+            document.body.classList.toggle('navigation-open', open);
+            toggle.setAttribute('aria-expanded', String(open)); scrim.hidden = !open;
+            sidebar.inert = narrow.matches && !open; main.inert = open;
+            if (open) {
+                sidebar.setAttribute('role', 'dialog'); sidebar.setAttribute('aria-modal', 'true');
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                    if (toggle.getAttribute('aria-expanded') === 'true') close.focus();
+                }));
+            } else {
+                sidebar.removeAttribute('role'); sidebar.removeAttribute('aria-modal');
+                if (restoreFocus) toggle.focus();
             }
-            const group = node('div', 'nav-group');
-            if (item.children.some(navActive)) group.classList.add('active');
-            const toggle = node('button', 'nav-link nav-group-toggle', item.label);
-            toggle.type = 'button';
-            toggle.setAttribute('aria-haspopup', 'true');
-            toggle.setAttribute('aria-expanded', 'false');
-            toggle.append(node('span', 'nav-caret'));
-            toggle.addEventListener('click', () => setOpen(group, !group.classList.contains('open')));
-            group.addEventListener('focusout', (event) => {
-                if (!group.contains(event.relatedTarget)) setOpen(group, false);
-            });
-            const menu = node('div', 'nav-menu');
-            item.children.forEach((child) => {
-                const active = navActive(child);
-                const anchor = link(child.label, child.href, 'nav-link' + (active ? ' active' : ''));
-                if (active) anchor.setAttribute('aria-current', 'page');
-                anchor.addEventListener('click', () => setOpen(group, false));
-                menu.append(anchor);
-            });
-            group.append(toggle, menu);
-            container.append(group);
-            groups.push(group);
+        }
+        toggle.addEventListener('click', () => setOpen(toggle.getAttribute('aria-expanded') !== 'true'));
+        close.addEventListener('click', () => setOpen(false, true));
+        scrim.addEventListener('click', () => setOpen(false, true));
+        sidebar.addEventListener('click', event => {
+            if (event.target.closest('a, #newChatBtn')) setOpen(false);
         });
-        document.addEventListener('click', (event) => {
-            groups.forEach((group) => {
-                if (group.classList.contains('open') && !group.contains(event.target)) setOpen(group, false);
-            });
+        document.addEventListener('keydown', event => {
+            if (toggle.getAttribute('aria-expanded') !== 'true') return;
+            if (event.key === 'Escape') { setOpen(false, true); return; }
+            if (event.key !== 'Tab') return;
+            const controls = [...sidebar.querySelectorAll('a, button, input, [tabindex="0"]')].filter(el => !el.disabled && el.getClientRects().length);
+            const first = controls[0], last = controls[controls.length - 1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && (document.activeElement === last || !sidebar.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
         });
-        document.addEventListener('keydown', (event) => {
-            if (event.key !== 'Escape') return;
-            groups.forEach((group) => {
-                if (group.classList.contains('open')) {
-                    setOpen(group, false);
-                    group.querySelector('.nav-group-toggle').focus();
-                }
-            });
-        });
+        narrow.addEventListener('change', () => setOpen(false)); setOpen(false);
+        return { strip };
     }
     function init() {
-        const main = document.querySelector('main.app');
-        const nav = document.querySelector('.mainnav');
-        if (!main || !nav) return;
-        renderNav(nav.querySelector('.nav-links'));
-        const strip = node('a', 'queue-strip');
-        strip.href = '/queue'; strip.setAttribute('aria-label', '查看全站任务队列');
-        strip.append(node('span', 'queue-indicator'), node('strong', '', '任务队列'), node('span', 'queue-strip-copy', '正在连接…'), node('span', 'queue-strip-action', '查看队列 →'));
-        nav.after(strip);
-        const nextTask = node('button', 'secondary queue-next-task', '继续创建任务');
+        const main = document.querySelector('main.app, main.chat-shell');
+        if (!main) return;
+        const { strip } = buildShell(main);
+        const nextTask = node('button', 'secondary queue-next-task', '新建任务');
         nextTask.type = 'button'; nextTask.hidden = true;
         nextTask.addEventListener('click', () => {
             window.dispatchEvent(new Event('toolbox-new-task'));
             nextTask.hidden = true;
         });
-        strip.after(nextTask);
+        const heading = main.querySelector('header.top, header.hero');
+        if (heading) heading.append(nextTask);
         const advancedNodes = Array.from(main.querySelectorAll('[data-advanced]'));
-        if (advancedNodes.length) buildSecondary(main, nav, strip, advancedNodes);
+        if (advancedNodes.length) buildSecondary(main, advancedNodes);
         let timer;
         let lastQueueKey = '';
         async function refresh() {
@@ -110,10 +151,11 @@
                 if (!res.ok) throw new Error('读取队列失败');
                 const data = await res.json();
                 const active = data.tasks.find((t) => t.task_id === data.active_task_id);
-                const sessionKey = { '/tts': 'tts', '/singing': 'singing', '/audio-converter': 'audio-converter', '/imagegen': 'imagegen', '/videogen': 'videogen' }[location.pathname];
+                const sessionKey = { '/tts': 'tts', '/singing': 'singing', '/audio-converter': 'audio-converter', '/ncm-converter': 'audio-converter', '/imagegen': 'imagegen', '/videogen': 'videogen' }[location.pathname];
                 nextTask.hidden = location.hash.startsWith('#advanced/') || !(sessionKey ? TaskResume.load(sessionKey) : location.pathname === '/generate' && data.tasks.some(t => t.type === 'video' && !terminal.includes(t.status)));
                 strip.classList.toggle('is-running', !!active);
-                strip.querySelector('.queue-strip-copy').textContent = active ? `${labels[active.type] || '任务'} · ${active.message || '执行中'}${data.waiting_count ? ` · ${data.waiting_count} 项等待` : ''}` : data.waiting_count ? `${data.waiting_count} 项等待执行` : '当前空闲，提交后立即开始';
+                strip.title = active ? `${labels[active.type] || '任务'} · ${active.message || '执行中'}` : '查看任务进度与最近记录';
+                strip.querySelector('.queue-strip-copy').textContent = active ? `正在执行${data.waiting_count ? ` · ${data.waiting_count} 项等待` : ''}` : data.waiting_count ? `${data.waiting_count} 项等待执行` : '当前空闲';
                 if ($('queueRunning')) {
                     // Preserve focused cancel/result controls when the queue is unchanged.
                     const key = JSON.stringify(data);
@@ -133,7 +175,7 @@
         });
         window.addEventListener('toolbox-queue-refresh', () => { clearTimeout(timer); refresh(); });
     }
-    function buildSecondary(main, nav, strip, sections) {
+    function buildSecondary(main, sections) {
         const toolbar = node('nav', 'page-tools'); toolbar.setAttribute('aria-label', '功能设置');
         toolbar.append(node('span', 'page-tools-label', '更多选项'));
         const view = node('section', 'secondary-view'); view.id = 'advancedPage'; view.hidden = true;
@@ -153,8 +195,10 @@
             panel.append(section); view.append(panel); entries.push({ key, title, panel });
         });
         // Keep optional settings beside the page context, after its title.
-        (main.querySelector('header.top, header.hero') || strip).after(toolbar); main.append(view);
-        const primary = Array.from(main.children).filter((el) => ![nav, strip, view].includes(el));
+        main.querySelector('header.top, header.hero').after(toolbar); main.append(view);
+        const primary = Array.from(main.children).filter((el) => el !== view);
+        const pageTitle = main.querySelector('header h1');
+        if (pageTitle) pageTitle.tabIndex = -1;
         function route(focus) {
             const key = location.hash.startsWith('#advanced/') ? location.hash.slice(10) : '';
             const entry = entries.find((item) => item.key === key);

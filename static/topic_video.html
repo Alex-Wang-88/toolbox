@@ -21,41 +21,36 @@
             gap: var(--sp-7);
             align-items: start;
         }
-        @media (max-width: 980px) { .workspace { grid-template-columns: 1fr; } }
+        @media (max-width: 1160px) { .workspace { grid-template-columns: 1fr; } }
 
         textarea#requestInput {
             width: 100%; min-height: 88px; resize: vertical;
             padding: var(--sp-3); border-radius: 10px;
-            border: 1px solid var(--border); background: var(--bg-elev, transparent);
+            border: 1px solid var(--line); background: var(--panel);
             color: var(--text); font: inherit;
         }
         .intent-row { display: flex; gap: var(--sp-3); align-items: center; margin-top: var(--sp-3); flex-wrap: wrap; }
-        .intent-row select { padding: var(--sp-2); border-radius: 8px; border: 1px solid var(--border); background: var(--bg-elev, transparent); color: var(--text); }
+        .intent-row select { padding: var(--sp-2); border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
 
         .material-progress { margin-top: var(--sp-4); }
-        .material-progress .bar { height: 8px; border-radius: 6px; background: var(--border); overflow: hidden; }
+        .material-progress .bar { height: 8px; border-radius: 6px; background: var(--line); overflow: hidden; }
         .material-progress .fill { height: 100%; width: 0%; background: var(--accent, #4a7dff); transition: width .4s; }
         .progress-text { margin-top: 6px; color: var(--text-2, #888); font-size: 13px; }
         .material-live-log { margin-top: 8px; font-size: 12px; color: var(--text-2, #888); white-space: pre-wrap; max-height: 130px; overflow: auto; }
 
-        .page-card { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--border); border-radius: 12px; margin-top: var(--sp-3); }
-        .page-card img { width: 100%; height: 96px; object-fit: cover; border-radius: 8px; background: #eee; }
-        .page-card textarea { width: 100%; min-height: 92px; resize: vertical; padding: var(--sp-2); border-radius: 8px; border: 1px solid var(--border); background: var(--bg-elev, transparent); color: var(--text); font: inherit; font-size: 13px; }
+        .page-card { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--line); border-radius: 12px; margin-top: var(--sp-3); }
+        .page-card img { width: 100%; height: 96px; object-fit: cover; border-radius: 8px; background: var(--soft); }
+        .page-card textarea { width: 100%; min-height: 92px; resize: vertical; padding: var(--sp-2); border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: 13px; }
         .page-meta { display: flex; gap: var(--sp-2); align-items: center; margin-top: 6px; flex-wrap: wrap; font-size: 12px; color: var(--text-2, #888); }
-        .page-meta select { padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-elev, transparent); color: var(--text); font-size: 12px; }
+        .page-meta select { padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 12px; }
         .page-name { font-weight: 600; font-size: 12px; }
 
         .result-actions { display: flex; gap: var(--sp-3); margin-top: var(--sp-4); align-items: center; flex-wrap: wrap; }
-        .warn-list { margin-top: var(--sp-3); font-size: 13px; color: #b8860b; }
+        .warn-list { margin-top: var(--sp-3); font-size: 13px; color: var(--warning); }
     </style>
 </head>
-<body>
+<body class="app-body">
     <main class="app">
-        <nav class="mainnav" aria-label="主导航">
-            <a class="nav-brand" href="/">音视频工具</a>
-            <div class="nav-links"><!-- 由 workspace.js 按 NAV 配置统一渲染 --></div>
-        </nav>
-
         <header class="hero">
             <div>
                 <h1>一句话成片</h1>

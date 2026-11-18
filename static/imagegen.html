@@ -108,7 +108,7 @@
         .history { margin-top: var(--sp-5); }
         .history > .panel-head { padding: 0 0 var(--sp-2); border: 0; }
 
-        @media (max-width: 960px) {
+        @media (max-width: 1160px) {
             .workspace { grid-template-columns: 1fr; }
         }
 
@@ -118,13 +118,8 @@
         }
     </style>
 </head>
-<body>
+<body class="app-body">
     <main class="app">
-        <nav class="mainnav" aria-label="主导航">
-            <a class="nav-brand" href="/">音视频工具</a>
-            <div class="nav-links"><!-- 由 workspace.js 按 NAV 配置统一渲染 --></div>
-        </nav>
-
         <header class="top">
             <h1>AI 生图
                 <small>描述画面，选择尺寸，生成本地图片</small>

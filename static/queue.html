@@ -9,13 +9,9 @@
     <script src="/app_common.js"></script>
     <script src="/workspace.js" defer></script>
 </head>
-<body>
+<body class="app-body">
 <main class="app queue-app">
-    <nav class="mainnav" aria-label="主导航">
-        <a class="nav-brand" href="/">音视频工具</a>
-        <div class="nav-links"><!-- 由 workspace.js 按 NAV 配置统一渲染 --></div>
-    </nav>
-    <header class="hero"><div><h1>任务队列</h1><p>所有功能共用一个队列，按提交顺序执行。</p></div><span class="queue-policy">一次专注一个任务</span></header>
+        <header class="hero"><div><h1>任务队列</h1><p>所有功能共用一个队列，按提交顺序执行。</p></div><span class="queue-policy">一次专注一个任务</span></header>
     <div class="queue-stats" aria-label="任务统计">
         <div><strong id="runningCount">0</strong><span>正在执行</span></div>
         <div><strong id="waitingCount">0</strong><span>等待执行</span></div>

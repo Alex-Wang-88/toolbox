@@ -74,7 +74,7 @@
 
         .history-panel { margin-top: 0; }
 
-        @media (max-width: 900px) {
+        @media (max-width: 1100px) {
             .workspace { grid-template-columns: 1fr; }
         }
 
@@ -84,13 +84,8 @@
         }
     </style>
 </head>
-<body>
+<body class="app-body">
     <main class="app">
-        <nav class="mainnav" aria-label="主导航">
-            <a class="nav-brand" href="/">音视频工具</a>
-            <div class="nav-links"><!-- 由 workspace.js 按 NAV 配置统一渲染 --></div>
-        </nav>
-
         <header class="hero">
             <div>
                 <h1>AI 唱歌</h1>
@@ -395,7 +390,7 @@
                     const response = await fetch(`${API_BASE}/voices`);
                     const data = await readJson(response);
                     if (!response.ok) throw new Error(data.error || '读取音色列表失败');
-                    state.voices = (data.voices || []).filter((voice) => voice.type === 'cosyvoice3');
+                    state.voices = (data.voices || []).filter((voice) => voice.type === 'gptsovits');
                     renderVoices();
                 } catch (error) {
                     voiceCount.textContent = '读取失败';
@@ -415,7 +410,7 @@
                 voiceList.innerHTML = available.map((voice) => `
                     <label class="voice-option">
                         <input type="radio" name="singingVoice" value="${escapeHtml(voice.id)}" ${voice.id === state.selectedVoiceId ? 'checked' : ''}>
-                        <span><strong>${escapeHtml(voice.name)}</strong><small>CosyVoice3 本地参考音色${voice.language_label ? ` · ${escapeHtml(voice.language_label)}` : ''}</small></span>
+                        <span><strong>${escapeHtml(voice.name)}</strong><small>GPT-SoVITS V5 本地参考音色${voice.language_label ? ` · ${escapeHtml(voice.language_label)}` : ''}</small></span>
                     </label>`).join('');
                 updateConvertAvailability();
             }

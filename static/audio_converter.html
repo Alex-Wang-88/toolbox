@@ -67,7 +67,7 @@
         .result-summary { margin-bottom: var(--sp-2); color: var(--muted); font-size: var(--fs-12); }
         .archive-link { margin-top: var(--sp-3); }
 
-        @media (max-width: 900px) {
+        @media (max-width: 1100px) {
             .workspace { grid-template-columns: 1fr; }
         }
 
@@ -77,13 +77,8 @@
         }
     </style>
 </head>
-<body>
+<body class="app-body">
     <main class="app" id="mainContent" tabindex="-1">
-        <nav class="mainnav" aria-label="主导航">
-            <a class="nav-brand" href="/">音视频工具</a>
-            <div class="nav-links"><!-- 由 workspace.js 按 NAV 配置统一渲染 --></div>
-        </nav>
-
         <header class="hero">
             <div>
                 <h1>音频转换</h1>

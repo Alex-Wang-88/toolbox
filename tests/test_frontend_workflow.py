@@ -99,7 +99,7 @@ class FrontendWorkflowTests(unittest.TestCase):
 
     def test_voice_groups_are_shared_style_and_collapsed_by_default(self):
         self.assertIn("Edge TTS 云端音色", self.html)
-        self.assertIn("CosyVoice3 本地克隆", self.html)
+        self.assertIn("GPT-SoVITS V5 本地克隆", self.html)
         self.assertIn("voiceGroupExpanded = { edge: false, clone: false }", self.html)
         self.assertNotIn('class="voice-group clone-group" open', self.html)
 
@@ -165,7 +165,7 @@ class TtsFrontendTests(unittest.TestCase):
 
     def test_tts_voice_groups_match_main_page_and_start_collapsed(self):
         self.assertIn("Edge TTS 云端音色", self.html)
-        self.assertIn("CosyVoice3 本地克隆", self.html)
+        self.assertIn("GPT-SoVITS V5 本地克隆", self.html)
         self.assertIn("voiceGroupExpanded: { edge: false, clone: false }", self.html)
         self.assertNotIn('class="voice-group clone-group" open', self.html)
 
