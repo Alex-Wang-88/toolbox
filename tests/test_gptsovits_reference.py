@@ -58,7 +58,7 @@ class TestReference(unittest.TestCase):
 
 class TestCacheRevision(unittest.TestCase):
     def test_only_gptsovits_keys_change(self):
-        for engine in ("gptsovits_v5turbo", "gptsovits_v5dev", "cosyvoice3"):
+        for engine in ("gptsovits_v5turbo", "gptsovits_v5dev", "gptsovits"):
             cache = object.__new__(MultiTtsCacheManager)
             cache._engine_tag = engine
             cache._ref_text = "reference"
