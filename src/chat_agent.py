@@ -12,6 +12,9 @@
 ``{"tool": "...", "params": {...}, "reply": "...", "followup": [...]}``
 ——45 条用例实测解析失败 0 次，比原生 function calling 更省 token 也更可控。
 
+纯聊天/能力介绍类消息在进 Router 前就地接住（``_SMALLTALK_RULES``，2026-11-18）：
+不建任务、不依赖 Router 健康，Router 离线时照样能答「你能做什么」。
+
 执行分三档（``kind``）：
 - ``reply``  纯聊天 / clarify / reject：同步返回，不产生任务
 - ``task``   直接执行：建任务条目 + 入队，前端拿 task_id 看进度
@@ -102,6 +105,43 @@ PENDING_TOOLS = {
     "video_from_material": ("/materials", "素材转视频"),
 }
 
+# ---------------------------------------------------------------------------
+# 纯聊天守卫：在进 Router 之前就地接住问候/致谢/能力介绍类消息。
+# 为什么放在模型之前：0.8B Router 对「一句话」「介绍」这类词高度敏感，
+# 实测「你好，用一句话介绍你能做什么」会被路由成 plan_video 建成片任务，
+# 而这类消息的正确行为是直接回答，不产生任何任务。
+# 规则必须窄：问候/致谢整句锚定；能力问题必须同时出现第二人称与能力词；
+# 不设「介绍你」类规则，避免误伤「生成一个介绍你自己的视频」这种真任务。
+# ---------------------------------------------------------------------------
+_CAPABILITIES_REPLY = (
+    "我是本地创作工作台的入口助手。我能做的是：素材转视频、一句话成片、AI 生图、"
+    "AI 视频生成、语音合成、AI 唱歌、音频转换、抠图、音频转文稿，也能随时帮你查任务进度。\n\n"
+    "用一句话说需求就行，比如「帮我做一个介绍张仲景的视频」。"
+)
+_SMALLTALK_RULES = [
+    (re.compile(r"(你|您)(是谁|能(做|干)(什么|啥)|会(做|干)(什么|啥)|能帮我做什么"
+                r"|有什么(功能|能力|本事)|有(哪些)(功能|能力|本事))"),
+     _CAPABILITIES_REPLY),
+    (re.compile(r"^(你好|您好|hello|hi|嗨|哈喽|在吗|在不在|早上好|下午好|晚上好)"
+                r"[呀啊哈哇哦,，。!！~? ]*$"),
+     "你好！用一句话说说你想做什么，我来调用对应的功能。"),
+    (re.compile(r"^(谢谢|多谢|感谢|辛苦了?)[呀啊哈哇哦啦了,，。!！~ ]*$"),
+     "不客气，随时找我。"),
+    (re.compile(r"^(再见|拜拜|晚安|回见)[呀啊哈哇哦啦了,，。!！~ ]*$"),
+     "再见，任务会继续在后台跑，随时回来看进度。"),
+]
+_SMALLTALK_MAX_LEN = 120  # 超长输入视为正经需求，不再做闲聊判断
+
+
+def _smalltalk_reply(text: str) -> str | None:
+    stripped = (text or "").strip()
+    if not stripped or len(stripped) > _SMALLTALK_MAX_LEN:
+        return None
+    for pattern, reply in _SMALLTALK_RULES:
+        if pattern.search(stripped):
+            return reply
+    return None
+
 _state: dict = {}
 
 
@@ -173,6 +213,13 @@ _FALLBACK_RULES = [
 
 def route(text: str, attachments: list) -> dict:
     """0.8B @ CPU 路由。超时/失败降级到规则匹配，绝不阻塞。"""
+    # 纯聊天/能力介绍不进 Router，也不依赖 Router 健康（离线时照样能答「你能做什么」）
+    if not attachments:
+        smalltalk = _smalltalk_reply(text)
+        if smalltalk:
+            return {"tool": "chat", "params": {"text": smalltalk}, "reply": smalltalk,
+                    "followup": [], "warnings": []}
+
     health = chat_gpu.health()
     if not health.get("router_ready"):
         return _rule_route(text, ["路由模型未就绪，已用规则匹配"])
@@ -244,6 +291,9 @@ def execute(tool: str, params: dict, session: dict, attachments: list) -> dict:
 
     **绝不回调自身 HTTP**：所有 submit 走本地函数，否则单线程队列会自死锁。
     """
+    if tool == "chat":
+        # 纯聊天守卫的就地回复（见 _SMALLTALK_RULES）：不建任务、不查文件
+        return {"kind": "reply", "text": str(params.get("text") or "")}
     if tool == "clarify":
         question = str(params.get("question") or "需要你补充一点信息。").strip()
         return {"kind": "reply", "text": question}
